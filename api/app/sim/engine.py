@@ -837,8 +837,21 @@ class Engine:
                 continue
             idle_h = _min(t1, max(d.off_since, S.sim(db).start)) / 60.0 if d.off_since else 0.0
             out_days = _min(t1, d.left_home) / 1440.0 if d.left_home else 0.0
+            if out_days < 6 and idle_h < 36 and self._freight_near(db, t, t1):
+                continue  # freight is booked nearby: wait for the planner to match it
             if idle_h >= 20 or (out_days >= 6 and idle_h >= 10):
                 self.send_home(db, t, "autopilot", "no load found nearby" if out_days < 6 else "driver due home")
+
+    def _freight_near(self, db: Session, t: M.Tractor, t1: datetime, miles: float = 250.0, hours: float = 36.0) -> bool:
+        """Is an unassigned truckload waiting within reach of this truck?"""
+        trl = db.get(M.Trailer, t.trailer_id or 0)
+        for o in db.scalars(select(M.Order).where(M.Order.mode == "FTL", M.Order.status == "booked", M.Order.pickup_close >= t1,
+                                                  M.Order.pickup_open <= t1 + timedelta(hours=hours))):
+            if o.equipment == "reefer" and (trl is None or trl.kind != "reefer"):
+                continue
+            if haversine(t.lon, t.lat, o.origin.lon, o.origin.lat) <= miles:
+                return True
+        return False
 
     def send_home(self, db: Session, t: M.Tractor, actor: str = "dispatcher", why: str = "") -> M.Trip:
         t1 = S.now(db)

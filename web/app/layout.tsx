@@ -1,0 +1,29 @@
+import type { Metadata } from "next";
+import "maplibre-gl/dist/maplibre-gl.css";
+import "katex/dist/katex.min.css";
+import "./globals.css";
+import { LiveProvider } from "@/lib/live";
+import Shell from "@/components/Shell";
+
+export const metadata: Metadata = {
+  title: "Harborline TMS · Fleet planning and live operations",
+  description: "A transportation management system for an asset-owned carrier: orders, FTL and LTL planning, backhaul optimization, live operations and billing.",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+        <meta name="theme-color" content="#0c0d0f" />
+      </head>
+      <body>
+        <LiveProvider>
+          <Shell>{children}</Shell>
+        </LiveProvider>
+      </body>
+    </html>
+  );
+}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import heapq
 import json
+from array import array
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -71,30 +72,42 @@ class RoadGraph:
             self._sp_cache.clear()
             self._closed_version += 1
 
-    def _tree(self, src: int) -> tuple[list[float], list[int]]:
+    def _tree(self, src: int) -> tuple[array, array]:
+        """Shortest-path tree from a node: (miles to every node, edge used to reach it).
+
+        Paths are chosen by weighted miles (a mile on a secondary highway counts for
+        more than a mile of interstate) and reported in real miles.
+        """
         hit = self._sp_cache.get(src)
         if hit:
             return hit
-        dist = [math.inf] * len(self.nodes)
-        prev = [-1] * len(self.nodes)  # edge id used to reach node
-        dist[src] = 0.0
+        n = len(self.nodes)
+        cost = [math.inf] * n
+        miles = array("d", [math.inf]) * n
+        prev = array("i", [-1]) * n  # edge id used to reach node
+        cost[src] = 0.0
+        miles[src] = 0.0
         pq = [(0.0, src)]
+        adj, edges, closed = self.adj, self.edges, self.closed
         while pq:
             d, u = heapq.heappop(pq)
-            if d > dist[u]:
+            if d > cost[u]:
                 continue
-            for v, eid in self.adj[u]:
-                if eid in self.closed:
+            for v, eid in adj[u]:
+                if eid in closed:
                     continue
-                nd = d + self.edges[eid]["mi"]
-                if nd < dist[v]:
-                    dist[v] = nd
+                e = edges[eid]
+                nd = d + e["mi"] * e.get("w", 1.0)
+                if nd < cost[v]:
+                    cost[v] = nd
+                    miles[v] = miles[u] + e["mi"]
                     prev[v] = eid
                     heapq.heappush(pq, (nd, v))
-        if len(self._sp_cache) > 1500:
-            self._sp_cache.clear()
-        self._sp_cache[src] = (dist, prev)
-        return dist, prev
+        if len(self._sp_cache) > 900:
+            for k in list(self._sp_cache)[:300]:  # drop the oldest third
+                del self._sp_cache[k]
+        self._sp_cache[src] = (miles, prev)
+        return miles, prev
 
     def miles(self, lon1: float, lat1: float, lon2: float, lat2: float) -> float:
         """Driving miles between two points."""

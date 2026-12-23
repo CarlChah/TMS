@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tms
+          POSTGRES_PASSWORD: tms
+          POSTGRES_DB: tms
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tms" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements-dev.txt
+      - run: pip install -r api/requirements-dev.txt -e optimizer
+      - name: Optimizer tests
+        run: pytest -q
+        working-directory: optimizer
+      - name: API tests (SQLite)
+        run: pytest -q
+        working-directory: api
+      - name: API smoke test (PostgreSQL)
+        run: pytest -q tests/test_smoke.py
+        working-directory: api
+        env:
+          TMS_TEST_DATABASE_URL: postgresql://tms:tms@localhost:5432/tms
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm run build
+        working-directory: web

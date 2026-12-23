@@ -15,7 +15,7 @@ def client():
     from app import main
     from app.geo import graph
 
-    dbm.rebind("sqlite://")
+    dbm.rebind(os.environ.get("TMS_TEST_DATABASE_URL", "sqlite://"))
     main.init_db(reset=True)
     graph().set_closed(set())
     with TestClient(main.app) as c:

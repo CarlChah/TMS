@@ -1,0 +1,121 @@
+"use client";
+import { useMemo, useState } from "react";
+import { AlertCard, useDetail } from "@/components/details";
+import LiveMap from "@/components/LiveMap";
+import { Loading, Term, Tile } from "@/components/ui";
+import { api, fmtT, money, num, useApi } from "@/lib/api";
+import { useLive } from "@/lib/live";
+
+const KIND_ICON: Record<string, string> = { weather: "Weather", traffic: "Traffic", accident: "Accident", closure: "Closure", breakdown: "Breakdown", dock_delay: "Dock delay" };
+
+export default function ControlTower() {
+  const { trucks, signals, events, sim, meta, toast, refresh } = useLive();
+  const { data: k, error } = useApi<any>("/api/analytics/overview", 4000);
+  const { data: alerts, reload: reloadAlerts } = useApi<any[]>("/api/alerts?status=open", 4000);
+  const detail = useDetail();
+  const [selTruck, setSelTruck] = useState<number | null>(null);
+  const [showRush, setShowRush] = useState(false);
+  const tripId = trucks.find((t) => t.id === selTruck)?.trip_id ?? null;
+  const { data: trip } = useApi<any>(tripId ? `/api/trips/${tripId}` : null, 6000);
+  const shown = useMemo(() => signals.filter((s) => showRush || !s.label.includes("rush hour")), [signals, showRush]);
+  const inject = async (name: string) => {
+    try {
+      const r = await api("/api/signals/scenario", { body: { name } });
+      toast(r.signal ? `Injected: ${r.signal.label}` : r.order ? `Done: ${r.order.number}` : "Done.");
+      refresh();
+    } catch (e: any) {
+      toast(e.message, true);
+    }
+  };
+  const tickMs = sim?.running ? 500 : 300;
+  return (
+    <div className="page">
+      <div className="pagehead">
+        <div className="grow">
+          <h1>Control tower</h1>
+          <p>Every truck, live. Blue arrows are hauling freight, hollow ones are running empty. Click a truck to see its driver, load and route.</p>
+        </div>
+      </div>
+      {!k ? <Loading error={error} /> : (
+        <div className="grid g6" style={{ marginBottom: 14 }}>
+          <Tile label="Trucks rolling" value={k.trucks_rolling} unit={`of ${k.trucks_total}`} sub={`${k.trucks_down} out of service`} />
+          <Tile label="On time" term="On time" value={k.on_time_pct.toFixed(1)} unit="%" sub={`${k.delivered} delivered, ${k.delivered_today} today`} />
+          <Tile label="Empty miles" term="Empty miles" value={k.empty_pct.toFixed(1)} unit="%" sub={`${num(k.empty_mi)} of ${num(k.empty_mi + k.loaded_mi)} mi`} />
+          <Tile label="Revenue delivered" value={money(k.revenue)} sub={`${money(k.revenue_per_mile, 2)} per mile driven`} />
+          <Tile label="Open orders" value={k.open_orders} sub={`${k.unassigned} truckloads unassigned`} />
+          <Tile label="CO2" term="CO2" value={num(k.co2_t, 1)} unit="t" sub={`${num(k.gallons)} gal of diesel`} />
+        </div>
+      )}
+      <div className="grid" style={{ gridTemplateColumns: "minmax(0,1fr) 380px", alignItems: "start" }}>
+        <div className="grid">
+          <LiveMap trucks={trucks} signals={shown} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
+            route={selTruck && trip?.route?.length ? trip.route : undefined} height="min(64vh, 640px)" tickMs={tickMs} />
+          {selTruck != null && (() => {
+            const t = trucks.find((x) => x.id === selTruck);
+            if (!t) return null;
+            return (
+              <div className="panel">
+                <div className="ph">
+                  <h3>{t.unit}{trip ? ` · ${trip.driver}` : ""}</h3>
+                  {trip && <button className="btn sm" onClick={() => detail.openTrip(trip.id)}>Open trip {trip.number}</button>}
+                  <button className="pill sm" onClick={() => setSelTruck(null)}>Clear</button>
+                </div>
+                <div className="pb small">
+                  {trip ? (
+                    <div className="row wrap" style={{ gap: "6px 22px" }}>
+                      <span><span className="muted">Next stop</span> {t.next?.name || "none"}</span>
+                      <span><span className="muted">ETA</span> <span className="mono">{fmtT(t.next?.eta)}</span></span>
+                      <span><span className="muted"><Term t="HOS">Hours left</Term></span> <span className="mono">{trip.hos?.drive_left_h} h driving</span></span>
+                      <span><span className="muted">Miles so far</span> <span className="mono">{num(trip.loaded_mi)} loaded, {num(trip.empty_mi)} empty</span></span>
+                      {trip.revenue > 0 && <span><span className="muted">Revenue</span> <span className="mono">{money(trip.revenue)}</span></span>}
+                    </div>
+                  ) : <span className="muted">{t.status === "available" ? "Parked and available. No trip assigned." : t.status === "maintenance" ? "In the shop for maintenance." : "Out of service."}</span>}
+                </div>
+              </div>
+            );
+          })()}
+          <div className="panel">
+            <div className="ph"><h3>Make something happen</h3><span className="small muted">Inject a <Term t="Signal">signal</Term> and watch the system react</span></div>
+            <div className="pb row wrap">
+              {(meta?.scenarios || []).map((s: any) => <button key={s.id} className="btn sm" title={s.plain} onClick={() => inject(s.id)}>{s.label}</button>)}
+            </div>
+          </div>
+        </div>
+        <div className="grid">
+          <div className="panel">
+            <div className="ph"><h3>Alerts</h3><span className="chip warn">{alerts?.length ?? 0} open</span></div>
+            <div className="scroll" style={{ maxHeight: 300 }}>
+              {alerts?.length ? alerts.map((a) => <AlertCard key={a.id} a={a} onDone={reloadAlerts} />) : <div className="empty">No open alerts. Every load is on schedule.</div>}
+            </div>
+          </div>
+          <div className="panel">
+            <div className="ph">
+              <h3>Active signals</h3>
+              <label className="row tiny muted" style={{ gap: 5 }}><input type="checkbox" checked={showRush} onChange={(e) => setShowRush(e.target.checked)} />rush hours</label>
+            </div>
+            <div className="scroll" style={{ maxHeight: 200 }}>
+              {shown.length ? shown.map((s) => (
+                <div key={s.id} className="alert">
+                  <div className="row between"><span className="chip">{KIND_ICON[s.kind] || s.kind}</span><span className="tiny muted mono">until {fmtT(s.end)}</span></div>
+                  <div className="msg" style={{ marginBottom: 0 }}>{s.label}{["weather", "traffic", "accident"].includes(s.kind) ? ` · speeds at ${Math.round(s.factor * 100)}%` : ""}</div>
+                </div>
+              )) : <div className="empty">Roads are clear.</div>}
+            </div>
+          </div>
+          <div className="panel">
+            <div className="ph"><h3>Event feed</h3></div>
+            <ul className="feed scroll" style={{ maxHeight: 380 }}>
+              {events.slice(0, 60).map((e, i) => (
+                <li key={i} style={{ cursor: e.entity_id ? "pointer" : undefined }} onClick={() => e.entity_id && (e.entity === "trip" ? detail.openTrip(e.entity_id) : e.entity === "order" ? detail.openOrder(e.entity_id) : null)}>
+                  <time>{fmtT(e.ts)}</time><span>{e.message}</span>
+                </li>
+              ))}
+              {!events.length && <li><time /> <span className="muted">Press Run to start the day.</span></li>}
+            </ul>
+          </div>
+        </div>
+      </div>
+      {detail.node}
+    </div>
+  );
+}

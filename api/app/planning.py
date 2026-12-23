@@ -78,6 +78,8 @@ def build_ftl(db: Session, horizon_hours: float | None = None, include_planned: 
     for tr in open_trips:
         if tr.kind == "ftl" and tr.status == "planned" and not tr.locked and include_planned:
             replan.append(tr)
+        elif tr.kind == "reposition" and not tr.locked:
+            continue  # an empty move home can be called off: the truck is free from where it is now
         elif tr.tractor_id:
             fixed.setdefault(tr.tractor_id, []).append(tr)
     trucks, meta = [], {}
@@ -175,9 +177,14 @@ def commit_ftl(db: Session, plan: M.Plan, actor: str = "dispatcher") -> dict:
     t0 = datetime.fromisoformat(sol["t0"])
     created = 0
     tractors = {t.id: t for t in db.scalars(select(M.Tractor))}
+    empties = {tr.tractor_id: tr for tr in db.scalars(select(M.Trip).where(M.Trip.kind == "reposition", M.Trip.status.in_(("dispatched", "in_progress")),
+                                                                            M.Trip.locked.is_(False)))}
     for route in sol.get("routes", []):
         tm = sol["truck_meta"][route["truck_id"]]
         tractor = tractors[tm["tractor_id"]]
+        if tractor.id in empties and any(orders.get(sol["load_meta"][g["load_id"]]["order_id"]) is not None for g in route["legs"]):
+            from .sim.engine import engine  # late import: the engine imports this module
+            engine.cancel_trip(db, empties.pop(tractor.id), "called off for a load", actor)
         for leg in route["legs"]:
             lm = sol["load_meta"][leg["load_id"]]
             o = orders.get(lm["order_id"])
