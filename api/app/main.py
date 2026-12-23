@@ -624,6 +624,16 @@ def run_frontier(body: dict = Body(default={})):
         return {"against": against, "points": planning.run_frontier(db, against, body.get("overrides"))}
 
 
+def _release(db: Session, plan_ids: list[int]) -> int:
+    """A dispatcher's own plan goes straight to the drivers: its trips start at their planned time."""
+    db.flush()
+    n = 0
+    for t in db.scalars(select(M.Trip).where(M.Trip.plan_id.in_(plan_ids), M.Trip.status == "planned")):
+        t.status = "dispatched"
+        n += 1
+    return n
+
+
 @app.post("/api/plans/{pid}/commit")
 def commit_plan(pid: int):
     with LOCK, dbm.session_scope() as db:
@@ -635,6 +645,8 @@ def commit_plan(pid: int):
         if (p.solution or {}).get("status") not in ("optimal", "feasible"):
             bad("This plan has no feasible solution to commit.")
         res = planning.commit_ftl(db, p)
+        if not S.sim(db).settings.get("autopilot", True):
+            res["released"] = _release(db, [p.id])  # with no autopilot, committing a plan is what sends it to the drivers
         return {**plan_dict(p), **res}
 
 
@@ -687,6 +699,8 @@ def run_linehaul(body: dict = Body(default={})):
         p = planning.plan_linehaul(db, goal, "dispatcher", commit=bool(body.get("commit", False)))
         if p is None:
             bad("No freight is waiting on a terminal dock for linehaul right now. Linehaul is planned in the evening, once the day's pickups are in.")
+        if body.get("commit"):
+            _release(db, [p.id])
         return plan_dict(p, full=True)
 
 
@@ -699,6 +713,7 @@ def run_pnd(body: dict = Body(default={})):
         ps = planning.plan_pnd(db, goal, "dispatcher", body.get("terminal"))
         if not ps:
             bad("No terminal has both freight to move and a free city truck right now.")
+        _release(db, [p.id for p in ps])
         return [plan_dict(p, full=True) for p in ps]
 
 

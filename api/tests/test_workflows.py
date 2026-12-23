@@ -193,3 +193,19 @@ def test_ltl_freight_cannot_be_brokered(client):
     o = client.post("/api/orders", json={"mode": "LTL", "origin_id": ship[0]["id"], "dest_id": recv[0]["id"], "weight": 1800, "pallets": 2})
     assert o.status_code == 200, o.text
     assert client.post(f"/api/orders/{o.json()['id']}/broker").status_code == 400
+
+
+def test_a_dispatcher_can_run_the_day_by_hand_with_autopilot_off(client):
+    assert client.patch("/api/sim/settings", json={"autopilot": False}).status_code == 200
+    step(client, 180)  # 07:00 on the first morning
+    routes = client.post("/api/planning/ltl/pnd/run", json={})
+    assert routes.status_code == 200 and routes.json(), routes.text
+    plan = client.post("/api/planning/ftl/run", json={"objective": {"mode": "single", "goal": "profit"}}).json()
+    done = client.post(f"/api/plans/{plan['id']}/commit").json()
+    assert done.get("released", 0) > 0  # committing by hand sends the trips to the drivers
+    step(client, 600)
+    trips = client.get("/api/trips?limit=1000").json()
+    assert any(t["status"] in ("in_progress", "completed") and t["kind"] == "ftl" for t in trips)
+    assert any(t["status"] == "completed" and t["kind"] == "pnd" for t in trips)
+    line = client.post("/api/planning/ltl/linehaul/run", json={"commit": True})
+    assert line.status_code in (200, 400), line.text
