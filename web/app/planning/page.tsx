@@ -107,7 +107,7 @@ export default function Planning() {
   };
   const runFrontier = async () => {
     setBusy("frontier");
-    try { setFront(await api("/api/planning/ftl/frontier", { body: { against, overrides: { max_chain: chain, horizon_hours: horizon } } })); } catch (e: any) { toast(e.message, true); }
+    try { setFront(await api("/api/planning/ftl/frontier", { body: { against, overrides: { max_chain: chain, horizon_hours: horizon, speed_policy: speed } } })); } catch (e: any) { toast(e.message, true); }
     setBusy("");
   };
 
@@ -160,7 +160,7 @@ export default function Planning() {
       </div>
 
       {tab === "plan" && (
-        <div className="grid" style={{ gridTemplateColumns: "340px minmax(0,1fr)", alignItems: "start" }}>
+        <div className="grid splitl" style={{ ["--side" as any]: "340px" }}>
           <div className="panel">
             <div className="ph"><h3>What to optimize</h3></div>
             <div className="pb">

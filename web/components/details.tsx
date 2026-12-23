@@ -31,7 +31,7 @@ export function AlertCard({ a, onDone }: { a: any; onDone?: () => void }) {
       {a.status === "open" ? (
         <div className="row wrap" style={{ gap: 6 }}>
           {(a.options || []).map((o: any, i: number) => (
-            <button key={i} className="btn sm" disabled={busy} title={o.detail} onClick={() => act(`/api/alerts/${a.id}/apply`, { option: i })}>
+            <button key={i} className="btn sm wrap" disabled={busy} title={o.detail} onClick={() => act(`/api/alerts/${a.id}/apply`, { option: i })}>
               {o.label}{o.cost > 0 ? ` · ${money(o.cost)}` : ""}
             </button>
           ))}

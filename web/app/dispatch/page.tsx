@@ -54,7 +54,7 @@ export default function Dispatch() {
         <div className="seg">{[48, 72, 120].map((h) => <button key={h} className={hours === h ? "on" : ""} onClick={() => setHours(h)}>{h} h</button>)}</div>
       </div>
       {!data ? <Loading error={error} /> : (
-        <div className="grid" style={{ gridTemplateColumns: "300px minmax(0,1fr)", alignItems: "start" }}>
+        <div className="grid splitl" style={{ ["--side" as any]: "300px" }}>
           <div className="panel">
             <div className="ph"><h3>Unassigned truckloads</h3><span className="chip">{data.unassigned.filter((o: any) => o.source !== "spot").length} + {data.unassigned.filter((o: any) => o.source === "spot").length} spot</span></div>
             <div className="pb scroll" style={{ maxHeight: "calc(100vh - 300px)" }}>

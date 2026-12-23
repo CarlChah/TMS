@@ -46,7 +46,7 @@ export default function ControlTower() {
           <Tile label="CO2" term="CO2" value={num(k.co2_t, 1)} unit="t" sub={`${num(k.gallons)} gal of diesel`} />
         </div>
       )}
-      <div className="grid" style={{ gridTemplateColumns: "minmax(0,1fr) 380px", alignItems: "start" }}>
+      <div className="grid split">
         <div className="grid">
           <LiveMap trucks={trucks} signals={shown} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
             route={selTruck && trip?.route?.length ? trip.route : undefined} height="min(64vh, 640px)" tickMs={tickMs} />
