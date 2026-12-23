@@ -1,0 +1,13 @@
+[project]
+name = "tms-optimizer"
+version = "1.0.0"
+description = "Fleet planning models for the Harborline TMS: FTL assignment, backhaul chaining, LTL load building and routing"
+requires-python = ">=3.11"
+dependencies = ["highspy>=1.7", "ortools>=9.10", "numpy>=1.26"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["tms_optimizer*"]

@@ -1,0 +1,363 @@
+"""Tables. Every record carries ``company_id`` so accounts for many companies fit later without rework.
+
+All times are naive datetimes in *network time* (US Eastern), the clock the
+carrier's dispatch office runs on.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def _id() -> Mapped[int]:
+    return mapped_column(Integer, primary_key=True, autoincrement=True)
+
+
+def _co() -> Mapped[int]:
+    return mapped_column(Integer, ForeignKey("company.id"), index=True, default=1)
+
+
+class Company(Base):
+    __tablename__ = "company"
+    id: Mapped[int] = _id()
+    name: Mapped[str] = mapped_column(String(120))
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Terminal(Base):
+    __tablename__ = "terminal"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    code: Mapped[str] = mapped_column(String(8), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    city: Mapped[str] = mapped_column(String(80))
+    state: Mapped[str] = mapped_column(String(4))
+    lon: Mapped[float] = mapped_column(Float)
+    lat: Mapped[float] = mapped_column(Float)
+    kind: Mapped[str] = mapped_column(String(16))  # hub | terminal | market
+    ltl: Mapped[bool] = mapped_column(Boolean, default=False)
+    doors: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Customer(Base):
+    __tablename__ = "customer"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    code: Mapped[str] = mapped_column(String(12), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    industry: Mapped[str] = mapped_column(String(60), default="")
+    priority: Mapped[int] = mapped_column(Integer, default=1)  # 1 standard, 2 preferred, 3 key account
+    terms_days: Mapped[int] = mapped_column(Integer, default=30)
+
+
+class Location(Base):
+    __tablename__ = "location"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String(120))
+    city: Mapped[str] = mapped_column(String(80))
+    state: Mapped[str] = mapped_column(String(4))
+    lon: Mapped[float] = mapped_column(Float)
+    lat: Mapped[float] = mapped_column(Float)
+    kind: Mapped[str] = mapped_column(String(16), default="both")  # shipper | receiver | both
+    open_hour: Mapped[float] = mapped_column(Float, default=7.0)
+    close_hour: Mapped[float] = mapped_column(Float, default=17.0)
+    dwell_min: Mapped[float] = mapped_column(Float, default=60.0)
+    residential: Mapped[bool] = mapped_column(Boolean, default=False)
+    liftgate: Mapped[bool] = mapped_column(Boolean, default=False)
+    terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)  # nearest LTL terminal
+
+
+class Tractor(Base):
+    __tablename__ = "tractor"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    unit: Mapped[str] = mapped_column(String(12), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # sleeper | daycab
+    role: Mapped[str] = mapped_column(String(12))  # otr | city | linehaul
+    make: Mapped[str] = mapped_column(String(40), default="")
+    year: Mapped[int] = mapped_column(Integer, default=2023)
+    home_terminal_id: Mapped[int] = mapped_column(ForeignKey("terminal.id"))
+    terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)  # where it is parked, if at one
+    mpg_factor: Mapped[float] = mapped_column(Float, default=1.0)
+    status: Mapped[str] = mapped_column(String(16), default="available")  # available | on_trip | maintenance | down
+    lon: Mapped[float] = mapped_column(Float)
+    lat: Mapped[float] = mapped_column(Float)
+    heading: Mapped[float] = mapped_column(Float, default=0.0)
+    odometer: Mapped[float] = mapped_column(Float, default=0.0)
+    next_pm_miles: Mapped[float] = mapped_column(Float, default=0.0)  # odometer at next preventive maintenance
+    down_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    driver_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # seated driver
+    trailer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    loaded_miles: Mapped[float] = mapped_column(Float, default=0.0)
+    empty_miles: Mapped[float] = mapped_column(Float, default=0.0)
+    busy_minutes: Mapped[float] = mapped_column(Float, default=0.0)
+    gallons: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class Trailer(Base):
+    __tablename__ = "trailer"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    unit: Mapped[str] = mapped_column(String(12), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # dryvan | reefer | pup
+    status: Mapped[str] = mapped_column(String(16), default="available")
+    terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
+    cap_weight: Mapped[float] = mapped_column(Float, default=44000.0)
+    cap_pallets: Mapped[float] = mapped_column(Float, default=26.0)
+    year: Mapped[int] = mapped_column(Integer, default=2021)
+
+
+class Driver(Base):
+    __tablename__ = "driver"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    code: Mapped[str] = mapped_column(String(12), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(12))  # otr | city | linehaul
+    home_terminal_id: Mapped[int] = mapped_column(ForeignKey("terminal.id"))
+    license: Mapped[str] = mapped_column(String(24), default="CDL-A")
+    endorsements: Mapped[str] = mapped_column(String(40), default="")
+    pay_type: Mapped[str] = mapped_column(String(8), default="mile")  # mile | hour
+    pay_rate: Mapped[float] = mapped_column(Float, default=0.62)
+    status: Mapped[str] = mapped_column(String(16), default="off")  # off | driving | on_duty | resting | waiting
+    hos: Mapped[dict] = mapped_column(JSON, default=dict)
+    off_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    tractor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    spare: Mapped[bool] = mapped_column(Boolean, default=False)
+    left_home: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    miles: Mapped[float] = mapped_column(Float, default=0.0)
+    earnings: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    mode: Mapped[str] = mapped_column(String(4), index=True)  # FTL | LTL
+    origin_id: Mapped[int] = mapped_column(ForeignKey("location.id"))
+    dest_id: Mapped[int] = mapped_column(ForeignKey("location.id"))
+    pickup_open: Mapped[datetime] = mapped_column(DateTime, index=True)
+    pickup_close: Mapped[datetime] = mapped_column(DateTime)
+    delivery_open: Mapped[datetime] = mapped_column(DateTime)
+    delivery_close: Mapped[datetime] = mapped_column(DateTime)
+    weight: Mapped[float] = mapped_column(Float)
+    pallets: Mapped[float] = mapped_column(Float)
+    freight_class: Mapped[float] = mapped_column(Float, default=70.0)
+    equipment: Mapped[str] = mapped_column(String(12), default="dryvan")
+    commodity: Mapped[str] = mapped_column(String(60), default="")
+    service: Mapped[str] = mapped_column(String(12), default="standard")  # standard | expedited
+    accessorials: Mapped[list] = mapped_column(JSON, default=list)
+    miles: Mapped[float] = mapped_column(Float, default=0.0)
+    # status: forecast (not yet called in) | booked | planned | dispatched | picked_up | in_transit | delivered | invoiced | cancelled | declined
+    status: Mapped[str] = mapped_column(String(16), index=True, default="booked")
+    stage: Mapped[str] = mapped_column(String(24), default="")  # LTL leg: at_origin_terminal, linehaul, at_dest_terminal, out_for_delivery ...
+    origin_terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
+    dest_terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
+    at_terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    picked_up_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    pickup_late_min: Mapped[float] = mapped_column(Float, default=0.0)
+    delivery_late_min: Mapped[float] = mapped_column(Float, default=0.0)
+    late_cause: Mapped[str] = mapped_column(String(40), default="")
+    rate: Mapped[dict] = mapped_column(JSON, default=dict)  # priced lines
+    revenue: Mapped[float] = mapped_column(Float, default=0.0)
+    cost: Mapped[float] = mapped_column(Float, default=0.0)  # allocated operating cost
+    co2_kg: Mapped[float] = mapped_column(Float, default=0.0)
+    detention_min: Mapped[float] = mapped_column(Float, default=0.0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    customer: Mapped[Customer] = relationship(lazy="joined")
+    origin: Mapped[Location] = relationship(foreign_keys=[origin_id], lazy="joined")
+    dest: Mapped[Location] = relationship(foreign_keys=[dest_id], lazy="joined")
+
+
+class Trip(Base):
+    __tablename__ = "trip"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(12), index=True)  # ftl | pnd | linehaul | reposition
+    driver_id: Mapped[int | None] = mapped_column(ForeignKey("driver.id"), nullable=True, index=True)
+    tractor_id: Mapped[int | None] = mapped_column(ForeignKey("tractor.id"), nullable=True, index=True)
+    trailer_id: Mapped[int | None] = mapped_column(ForeignKey("trailer.id"), nullable=True)
+    terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), index=True, default="planned")  # planned | dispatched | in_progress | completed | cancelled
+    planned_start: Mapped[datetime] = mapped_column(DateTime, index=True)
+    planned_end: Mapped[datetime] = mapped_column(DateTime)
+    actual_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    actual_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    planned_loaded_mi: Mapped[float] = mapped_column(Float, default=0.0)
+    planned_empty_mi: Mapped[float] = mapped_column(Float, default=0.0)
+    loaded_mi: Mapped[float] = mapped_column(Float, default=0.0)
+    empty_mi: Mapped[float] = mapped_column(Float, default=0.0)
+    gallons: Mapped[float] = mapped_column(Float, default=0.0)
+    co2_kg: Mapped[float] = mapped_column(Float, default=0.0)
+    drive_min: Mapped[float] = mapped_column(Float, default=0.0)
+    duty_min: Mapped[float] = mapped_column(Float, default=0.0)
+    revenue: Mapped[float] = mapped_column(Float, default=0.0)
+    cost: Mapped[dict] = mapped_column(JSON, default=dict)
+    plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    state: Mapped[dict] = mapped_column(JSON, default=dict)  # live state while in progress
+    risk: Mapped[str] = mapped_column(String(8), default="ok")  # ok | amber | red
+    weight: Mapped[float] = mapped_column(Float, default=0.0)  # weight on board now
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+    stops: Mapped[list["Stop"]] = relationship(back_populates="trip", order_by="Stop.seq", cascade="all, delete-orphan", lazy="selectin")
+
+
+class Stop(Base):
+    __tablename__ = "stop"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(12))  # pickup | delivery | terminal | relocate
+    name: Mapped[str] = mapped_column(String(120))
+    lon: Mapped[float] = mapped_column(Float)
+    lat: Mapped[float] = mapped_column(Float)
+    location_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    terminal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_ids: Mapped[list] = mapped_column(JSON, default=list)  # orders handled here
+    drop_ids: Mapped[list] = mapped_column(JSON, default=list)  # orders unloaded here (terminal stops)
+    window_open: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    window_close: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    planned_arrive: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    planned_depart: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    eta: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    actual_arrive: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    actual_depart: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    dwell_min: Mapped[float] = mapped_column(Float, default=30.0)
+    miles: Mapped[float] = mapped_column(Float, default=0.0)  # planned miles from the previous stop
+    loaded: Mapped[bool] = mapped_column(Boolean, default=False)  # is the leg into this stop loaded
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | arrived | done | skipped
+    late_min: Mapped[float] = mapped_column(Float, default=0.0)
+    detention_min: Mapped[float] = mapped_column(Float, default=0.0)
+    pod: Mapped[dict] = mapped_column(JSON, default=dict)
+    rescheduled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    trip: Mapped[Trip] = relationship(back_populates="stops")
+
+
+class Event(Base):
+    """The audit trail: every status change, plan change and manual override."""
+
+    __tablename__ = "event"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # simulation time
+    kind: Mapped[str] = mapped_column(String(32), index=True)
+    entity: Mapped[str] = mapped_column(String(16), default="")
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    actor: Mapped[str] = mapped_column(String(24), default="system")  # system | dispatcher | autopilot | driver | signal
+    message: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+Index("ix_event_entity", Event.entity, Event.entity_id)
+
+
+class Signal(Base):
+    """An outside condition: traffic, weather, a closure, a breakdown, a dock delay."""
+
+    __tablename__ = "signal"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    kind: Mapped[str] = mapped_column(String(16), index=True)  # traffic | accident | weather | closure | breakdown | dock_delay
+    label: Mapped[str] = mapped_column(String(160))
+    start: Mapped[datetime] = mapped_column(DateTime, index=True)
+    end: Mapped[datetime] = mapped_column(DateTime, index=True)
+    lon: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    radius_mi: Mapped[float] = mapped_column(Float, default=0.0)
+    factor: Mapped[float] = mapped_column(Float, default=1.0)  # speed multiplier inside the area (0 = closed)
+    edges: Mapped[list] = mapped_column(JSON, default=list)  # road graph edges affected
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    source: Mapped[str] = mapped_column(String(16), default="simulator")  # simulator | manual | provider
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Alert(Base):
+    __tablename__ = "alert"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # late_risk | hos_risk | breakdown | unassigned | closure
+    severity: Mapped[str] = mapped_column(String(8), default="amber")
+    trip_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str] = mapped_column(Text)
+    options: Mapped[list] = mapped_column(JSON, default=list)  # suggested fixes
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | applied | dismissed | cleared
+    resolution: Mapped[str] = mapped_column(String(200), default="")
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Plan(Base):
+    """One optimizer run, kept so plans can be compared side by side."""
+
+    __tablename__ = "plan"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16), default="ftl")  # ftl | linehaul | pnd
+    created: Mapped[datetime] = mapped_column(DateTime)  # simulation time
+    objective: Mapped[dict] = mapped_column(JSON, default=dict)
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    kpis: Mapped[dict] = mapped_column(JSON, default=dict)
+    baseline: Mapped[dict] = mapped_column(JSON, default=dict)
+    solution: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft | committed | superseded
+    actor: Mapped[str] = mapped_column(String(24), default="dispatcher")
+
+
+class Invoice(Base):
+    __tablename__ = "invoice"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    issued: Mapped[datetime] = mapped_column(DateTime)
+    due: Mapped[datetime] = mapped_column(DateTime)
+    lines: Mapped[list] = mapped_column(JSON, default=list)
+    total: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="issued")  # issued | paid
+
+
+class Settlement(Base):
+    """Driver pay for one trip."""
+
+    __tablename__ = "settlement"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    driver_id: Mapped[int] = mapped_column(ForeignKey("driver.id"), index=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id"), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime)
+    miles: Mapped[float] = mapped_column(Float, default=0.0)
+    hours: Mapped[float] = mapped_column(Float, default=0.0)
+    lines: Mapped[list] = mapped_column(JSON, default=list)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class SimState(Base):
+    __tablename__ = "sim_state"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    now: Mapped[datetime] = mapped_column(DateTime)
+    start: Mapped[datetime] = mapped_column(DateTime)
+    speed: Mapped[float] = mapped_column(Float, default=60.0)
+    running: Mapped[bool] = mapped_column(Boolean, default=False)
+    seed: Mapped[int] = mapped_column(Integer, default=7)
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)  # autopilot, objective, random signals ...
+    counters: Mapped[dict] = mapped_column(JSON, default=dict)  # numbering and scheduler marks
