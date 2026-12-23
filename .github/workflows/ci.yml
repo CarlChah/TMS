@@ -52,3 +52,24 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: The API serves the sample carrier and the clock moves
+        run: |
+          curl -fsS http://localhost:8000/api/health
+          curl -fsS http://localhost:8000/api/meta | grep -q "Harborline Freight"
+          curl -fsS -X POST http://localhost:8000/api/sim/step -H 'content-type: application/json' -d '{"minutes":180}' | grep -q '"now"'
+          curl -fsS http://localhost:8000/api/analytics/overview | grep -q '"trucks_total"'
+      - name: The web app answers
+        run: |
+          for i in $(seq 1 20); do curl -fsS http://localhost:3000/ -o /tmp/home.html && break || sleep 3; done
+          grep -q "Harborline" /tmp/home.html
+          curl -fsS http://localhost:3000/planning >/dev/null
+      - name: Logs if anything failed
+        if: failure()
+        run: docker compose logs --tail 200
