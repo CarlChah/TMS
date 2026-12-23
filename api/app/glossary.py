@@ -15,6 +15,8 @@ GLOSSARY = {
     "Lane": "A regular origin and destination pair, such as Boston to Chicago.",
     "Headhaul": "The outbound trip that pays well.",
     "Backhaul": "A paying load found for the trip home, so the truck does not return empty.",
+    "Spot market": "One-off loads posted on a load board at the going rate of the day, as opposed to contract freight a regular customer tenders at an agreed rate. Carriers use it to fill trucks that would otherwise run empty.",
+    "Load board": "An online marketplace where shippers and brokers post loads and carriers look for freight near their empty trucks.",
     "Deadhead": "Miles driven empty, earning nothing.",
     "Empty miles": "Miles driven with no freight in the trailer. The same thing as deadhead.",
     "Terminal": "A carrier's building where LTL freight is unloaded, sorted and reloaded.",

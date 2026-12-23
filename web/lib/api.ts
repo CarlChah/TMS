@@ -84,7 +84,7 @@ export const hrs = (min?: number | null) => (min == null ? "" : min >= 60 ? `${(
 
 export const STATUS_LABEL: Record<string, string> = {
   booked: "Booked", planned: "Planned", dispatched: "Dispatched", picked_up: "Picked up", in_transit: "In transit", delivered: "Delivered",
-  invoiced: "Invoiced", cancelled: "Cancelled", declined: "Tendered out", in_progress: "On the road", completed: "Completed",
+  invoiced: "Invoiced", cancelled: "Cancelled", declined: "Tendered out", expired: "Offer lapsed", in_progress: "On the road", completed: "Completed",
   available: "Available", on_trip: "On a trip", maintenance: "In the shop", down: "Broken down", off: "Off duty", driving: "Driving",
   on_duty: "At a dock", resting: "Resting", waiting: "Waiting",
 };

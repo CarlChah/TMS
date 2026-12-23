@@ -56,13 +56,13 @@ export default function Dispatch() {
       {!data ? <Loading error={error} /> : (
         <div className="grid" style={{ gridTemplateColumns: "300px minmax(0,1fr)", alignItems: "start" }}>
           <div className="panel">
-            <div className="ph"><h3>Unassigned truckloads</h3><span className="chip">{data.unassigned.length}</span></div>
+            <div className="ph"><h3>Unassigned truckloads</h3><span className="chip">{data.unassigned.filter((o: any) => o.source !== "spot").length} + {data.unassigned.filter((o: any) => o.source === "spot").length} spot</span></div>
             <div className="pb scroll" style={{ maxHeight: "calc(100vh - 300px)" }}>
               {data.unassigned.length === 0 && <div className="empty">Every booked truckload has a truck.</div>}
               {data.unassigned.map((o: any) => (
                 <div key={o.id} className={"ocard" + (pick === o.id ? " sel" : "")} draggable onDragStart={(e) => { setDrag(o.id); e.dataTransfer.setData("text/plain", String(o.id)); }} onDragEnd={() => { setDrag(null); setOver(null); }}
                   onClick={() => setPick(pick === o.id ? null : o.id)}>
-                  <div className="row between"><b className="mono">{o.number}</b><span className="mono">{money(o.revenue)}</span></div>
+                  <div className="row between"><span><b className="mono">{o.number}</b>{o.source === "spot" && <span className="chip warn" style={{ marginLeft: 6, height: 17 }} title="Load-board offer: optional freight at the market rate">spot</span>}</span><span className="mono">{money(o.revenue)}</span></div>
                   <div>{o.origin.city}, {o.origin.state} to {o.dest.city}, {o.dest.state}</div>
                   <div className="tiny muted">Pickup {fmtT(o.pickup_open)} to {fmtT(o.pickup_close, "time")} · {num(o.miles)} mi{o.equipment === "reefer" ? " · reefer" : ""}</div>
                   <div className="row" style={{ marginTop: 5 }}><button className="pill sm" onClick={(e) => { e.stopPropagation(); detail.openOrder(o.id); }}>Details</button>{pick === o.id && <span className="tiny" style={{ color: "#cfe1fb" }}>Now click a truck row</span>}</div>

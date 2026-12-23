@@ -76,7 +76,7 @@ export default function Ltl() {
             <button className="btn sm" disabled={!!busy} onClick={() => run("pnd")}>{busy.startsWith("pnd") ? "Routing…" : "Plan city routes now"}</button>
             <button className="btn sm" disabled={!!busy} onClick={() => run("linehaul")}>{busy === "linehaulfalse" ? "Solving…" : "Preview tonight's linehaul"}</button>
             <button className="btn primary sm" disabled={!!busy} onClick={() => run("linehaul", true)}>{busy === "linehaultrue" ? "Dispatching…" : "Dispatch linehaul now"}</button>
-            <span className="tiny muted">On autopilot, city routes are planned at 05:30 and linehaul at 19:30.</span>
+            <span className="tiny muted">On autopilot, city routes are planned at 06:00 with a second wave at 11:30, and linehaul at 19:30.</span>
           </div>
         </div>
         <div className="panel">

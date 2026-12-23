@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from tms_optimizer import CostParams, Load, ObjectiveSpec, Settings, Truck, frontier, solve_baseline, solve_ftl
 from tms_optimizer.hos import HosClock, drive, off_duty, on_duty
-from tms_optimizer.ltl import Group, LinehaulParams, PndParams, PndStop, linehaul_all_direct, solve_linehaul, solve_pnd
+from tms_optimizer.ltl import Group, LinehaulParams, PndParams, PndStop, linehaul_all_direct, pnd_drive_minutes, solve_linehaul, solve_pnd
 
 from . import models as M
 from . import services as S
@@ -31,9 +31,44 @@ def _min(t: datetime, t0: datetime) -> float:
     return (t - t0).total_seconds() / 60.0
 
 
+def load_clock(d: M.Driver, at: datetime) -> HosClock:
+    """The stored clock, with the 70-hour count rolled to the last eight days.
+
+    The federal rule counts on-duty time in the current day and the seven before it.
+    The optimizer's clock keeps one running total, so the day-by-day log lives here:
+    hours worked more than a week ago fall out of the total as the days pass.
+    """
+    c = HosClock.from_dict(d.hos)
+    log = (d.hos or {}).get("log")
+    if log:
+        first = (at - timedelta(days=7)).date().isoformat()
+        recent = sum(v for k, v in log.items() if k >= first)
+        if recent < c.cycle:
+            c = HosClock(c.drive, c.window, c.since_break, recent)
+    return c
+
+
+def save_clock(d: M.Driver, clock: HosClock, at: datetime) -> None:
+    """Store the clock and credit the on-duty minutes worked since it was loaded to today's log."""
+    log = dict((d.hos or {}).get("log") or {})
+    today = at.date().isoformat()
+    first = (at - timedelta(days=7)).date().isoformat()
+    before = d.__dict__.get("_cycle_loaded")
+    if before is None:
+        before = load_clock(d, at).cycle
+    if clock.cycle + 1e-6 < before:  # a 34-hour restart cleared the count
+        log = {today: clock.cycle}
+    else:
+        if not log and before > 0:
+            log[(at - timedelta(days=1)).date().isoformat()] = before  # hours carried in from before the log began
+        log[today] = log.get(today, 0.0) + (clock.cycle - before)
+    d.hos = {**clock.as_dict(), "log": {k: round(v, 2) for k, v in log.items() if k >= first}}
+    d.__dict__["_cycle_loaded"] = clock.cycle
+
+
 def driver_clock(d: M.Driver, at: datetime) -> HosClock:
     """The driver's hours-of-service clock at a moment, crediting rest since they went off duty."""
-    c = HosClock.from_dict(d.hos)
+    c = load_clock(d, at)
     if d.status in ("off", "resting") and d.off_since and at > d.off_since:
         c = off_duty(c, _min(at, d.off_since))
     return c
@@ -114,11 +149,12 @@ def build_ftl(db: Session, horizon_hours: float | None = None, include_planned: 
                           pu_open=_min(o.pickup_open, now), pu_close=_min(o.pickup_close, now), dl_open=_min(o.delivery_open, now),
                           dl_close=_min(o.delivery_close, now), revenue=o.revenue, miles=o.miles, weight=o.weight, equipment=o.equipment,
                           priority=o.customer.priority, pu_dwell=o.origin.dwell_min, dl_dwell=o.dest.dwell_min,
-                          must_serve=o.locked, label=o.number))
+                          must_serve=o.locked or o.status == "planned",  # once planned, a load is a commitment: the truck may change, the promise may not
+                          optional=o.source == "spot" and not o.locked and o.status != "planned", label=o.number))
         lmeta[lid] = {"order_id": o.id, "number": o.number, "customer": o.customer.name, "origin": f"{o.origin.city}, {o.origin.state}",
                       "dest": f"{o.dest.city}, {o.dest.state}", "o": [o.origin.lon, o.origin.lat], "d": [o.dest.lon, o.dest.lat],
                       "miles": o.miles, "revenue": o.revenue, "pickup_open": o.pickup_open.isoformat(), "delivery_close": o.delivery_close.isoformat(),
-                      "equipment": o.equipment, "priority": o.customer.priority}
+                      "equipment": o.equipment, "priority": o.customer.priority, "spot": o.source == "spot"}
     return {"now": now, "trucks": trucks, "loads": loads, "truck_meta": meta, "load_meta": lmeta, "cost": cp, "replan_trips": replan}
 
 
@@ -225,6 +261,9 @@ def decline_stale(db: Session, grace_hours: float = 5.0) -> int:
     n = 0
     for o in db.scalars(select(M.Order).where(M.Order.status == "booked", M.Order.mode == "FTL",
                                               M.Order.pickup_close < now - timedelta(hours=grace_hours))):
+        if o.source == "spot":
+            o.status, o.notes = "expired", "Load-board offer not taken."
+            continue
         o.status = "declined"
         o.notes = "No truck could cover the pickup. Tendered to a partner carrier."
         S.log(db, "order_declined", f"{o.number} could not be covered in time and was tendered to a partner carrier.", "order", o.id, "autopilot")
@@ -302,7 +341,7 @@ def unassign_order(db: Session, order: M.Order, actor: str = "dispatcher") -> No
 # ---------------------------------------------------------------------------
 # LTL: pickup-and-delivery routes
 # ---------------------------------------------------------------------------
-def plan_pnd(db: Session, goal: str | None = None, actor: str = "autopilot", terminal_code: str | None = None) -> list[M.Plan]:
+def plan_pnd(db: Session, goal: str | None = None, actor: str = "autopilot", terminal_code: str | None = None, wave: str = "") -> list[M.Plan]:
     """Build today's local routes at every LTL terminal."""
     now = S.now(db)
     goal = goal or S.setting(db, "ltl_goal")
@@ -325,7 +364,8 @@ def plan_pnd(db: Session, goal: str | None = None, actor: str = "autopilot", ter
         if not deliveries and not pickups:
             continue
         if not tractors:
-            S.log(db, "ltl_no_trucks", f"{term.name} has freight to move and no city truck free. It waits for tomorrow.", "terminal", term.id, actor)
+            if not wave:
+                S.log(db, "ltl_no_trucks", f"{term.name} has freight to move and no city truck free. It waits for the next wave.", "terminal", term.id, actor)
             continue
         stops, ref = [], {}
         start_min = max(7 * 60.0, _min(now, day) + 20.0)
@@ -334,7 +374,7 @@ def plan_pnd(db: Session, goal: str | None = None, actor: str = "autopilot", ter
             op = max(_min(o.delivery_open, day), 0.0) if o.delivery_open.date() == day.date() else o.dest.open_hour * 60.0
             cl = _min(o.delivery_close, day) if o.delivery_close.date() == day.date() else (o.dest.close_hour * 60.0 if o.delivery_close > day else 12 * 60.0)
             late_already = o.delivery_close < day
-            stops.append(PndStop(sid, "delivery", o.weight, o.pallets, op, max(cl, op + 60), o.dest.dwell_min,
+            stops.append(PndStop(sid, "delivery", o.weight, o.pallets, op, max(cl, op + 60), min(o.dest.dwell_min, 25.0),
                                  priority=o.customer.priority * (2.0 if late_already or o.service == "expedited" else 1.0)))
             ref[sid] = (o, o.dest)
         for o in pickups:
@@ -343,14 +383,14 @@ def plan_pnd(db: Session, goal: str | None = None, actor: str = "autopilot", ter
             cl = _min(o.pickup_close, day) if o.pickup_close.date() == day.date() else o.origin.close_hour * 60.0
             if o.pickup_open < day:
                 op, cl = o.origin.open_hour * 60.0, o.origin.close_hour * 60.0
-            stops.append(PndStop(sid, "pickup", o.weight, o.pallets, op, max(cl, op + 60), min(o.origin.dwell_min, 30.0), priority=o.customer.priority))
+            stops.append(PndStop(sid, "pickup", o.weight, o.pallets, op, max(cl, op + 60), min(o.origin.dwell_min, 25.0), priority=o.customer.priority))
             ref[sid] = (o, o.origin)
         pts = [(term.lon, term.lat)] + [(ref[s.id][1].lon, ref[s.id][1].lat) for s in stops]
         D = [[g.miles(a[0], a[1], b[0], b[1]) for b in pts] for a in pts]
         params = PndParams(vehicles=len(tractors), start=start_min, mph=c["city_mph"], goal=goal if goal in ("profit", "emissions", "service") else "profit",
                            co2_per_gallon=c["co2_per_gallon"], time_limit=2.0 if len(stops) > 8 else 1.0)
         sol = solve_pnd(stops, D, params)
-        plan = M.Plan(name=f"{term.code} local routes, {now:%a %d %b}", kind="pnd", created=now, objective={"goal": goal},
+        plan = M.Plan(name=f"{term.code} local routes, {now:%a %d %b}" + (f" ({wave})" if wave else ""), kind="pnd", created=now, objective={"goal": goal},
                       kpis=sol.get("kpis", {}), solution={**sol, "terminal": term.code}, status="committed", actor=actor)
         db.add(plan)
         db.flush()
@@ -368,7 +408,7 @@ def plan_pnd(db: Session, goal: str | None = None, actor: str = "autopilot", ter
                 i = idx[x["stop_id"]]
                 is_del = x["kind"] == "delivery"
                 trip.stops.append(M.Stop(seq=seq, kind=x["kind"], name=loc.name, lon=loc.lon, lat=loc.lat, location_id=loc.id, order_ids=[o.id],
-                                         window_open=o.delivery_open if is_del and o.delivery_open >= day else (o.pickup_open if not is_del and o.pickup_open >= day else day + timedelta(hours=loc.open_hour)),
+                                         window_open=o.delivery_open if is_del and o.delivery_open.date() == day.date() else (o.pickup_open if not is_del and o.pickup_open >= day else day + timedelta(hours=loc.open_hour)),
                                          window_close=o.delivery_close if is_del else (o.pickup_close if o.pickup_close >= day else day + timedelta(hours=loc.close_hour)),
                                          planned_arrive=day + timedelta(minutes=x["arrive"]), planned_depart=day + timedelta(minutes=x["depart"]),
                                          dwell_min=x["depart"] - x["arrive"], miles=D[prev][i], loaded=onboard > 0 or bool(picked)))
@@ -492,7 +532,8 @@ def plan_linehaul(db: Session, goal: str | None = None, actor: str = "autopilot"
             start = dep0
             wait_for = []
             if (a, b) in transfer_lanes and a == params.hub:
-                ins = feeders.get(params.hub, [])
+                mine = set(per[k])  # wait only for the feeders that carry this trailer's freight
+                ins = [t for t in feeders.get(params.hub, []) if mine & set((t.state or {}).get("load_ids", []))]
                 if ins:
                     start = max(dep0, max(t.planned_end for t in ins) + timedelta(minutes=45))
                     wait_for = [t.id for t in ins]

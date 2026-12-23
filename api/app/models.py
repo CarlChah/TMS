@@ -156,7 +156,7 @@ class Order(Base):
     service: Mapped[str] = mapped_column(String(12), default="standard")  # standard | expedited
     accessorials: Mapped[list] = mapped_column(JSON, default=list)
     miles: Mapped[float] = mapped_column(Float, default=0.0)
-    # status: forecast (not yet called in) | booked | planned | dispatched | picked_up | in_transit | delivered | invoiced | cancelled | declined
+    # status: forecast (not yet called in) | booked | planned | dispatched | picked_up | in_transit | delivered | invoiced | cancelled | declined | expired (spot offer not taken)
     status: Mapped[str] = mapped_column(String(16), index=True, default="booked")
     stage: Mapped[str] = mapped_column(String(24), default="")  # LTL leg: at_origin_terminal, linehaul, at_dest_terminal, out_for_delivery ...
     origin_terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
@@ -175,6 +175,8 @@ class Order(Base):
     detention_min: Mapped[float] = mapped_column(Float, default=0.0)
     notes: Mapped[str] = mapped_column(Text, default="")
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # contract: a customer's tendered load. spot: an offer from the load board, free to leave.
+    source: Mapped[str] = mapped_column(String(10), default="contract", index=True)
 
     customer: Mapped[Customer] = relationship(lazy="joined")
     origin: Mapped[Location] = relationship(foreign_keys=[origin_id], lazy="joined")

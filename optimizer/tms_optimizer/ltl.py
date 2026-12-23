@@ -218,7 +218,9 @@ class PndParams:
     cap_pallets: float = 14.0
     start: float = 7 * 60.0
     end: float = 17.5 * 60.0
-    mph: float = 32.0
+    mph: float = 32.0  # on local streets
+    highway_mph: float = 50.0  # beyond the first ``local_miles`` of a leg
+    local_miles: float = 25.0
     cost_per_mile: float = 1.45
     cost_per_hour: float = 30.0
     vehicle_fixed: float = 180.0
@@ -228,6 +230,11 @@ class PndParams:
     goal: str = "profit"  # profit | emissions | service
     time_limit: float = 4.0
     allow_late: float = 90.0  # minutes past the window still accepted, at a penalty
+
+
+def pnd_drive_minutes(miles: float, mph: float = 32.0, highway_mph: float = 50.0, local_miles: float = 25.0) -> float:
+    """Drive time for a city truck: street speed for the first miles of a leg, highway speed beyond."""
+    return (min(miles, local_miles) / mph + max(0.0, miles - local_miles) / highway_mph) * 60.0
 
 
 def solve_pnd(stops: list[PndStop], dist: list[list[float]], params: PndParams | None = None) -> dict:
@@ -244,7 +251,7 @@ def solve_pnd(stops: list[PndStop], dist: list[list[float]], params: PndParams |
     routing = pywrapcp.RoutingModel(mgr)
 
     def minutes(i: int, j: int) -> int:
-        return int(round(dist[i][j] / P.mph * 60.0 + (stops[i - 1].service if i > 0 else 0.0)))
+        return int(round(pnd_drive_minutes(dist[i][j], P.mph, P.highway_mph, P.local_miles) + (stops[i - 1].service if i > 0 else 0.0)))
 
     def arc_cost(i: int, j: int) -> int:
         mi = dist[i][j]

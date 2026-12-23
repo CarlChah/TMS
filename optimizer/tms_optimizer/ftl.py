@@ -91,6 +91,7 @@ class Load:
     pu_dwell: float = 60.0
     dl_dwell: float = 60.0
     must_serve: bool = False
+    optional: bool = False  # a spot-market offer: free to leave, no penalty
     label: str = ""
 
 
@@ -347,21 +348,30 @@ def kpis(paths: list[Path], n_loads: int, n_trucks: int, loads: list[Load] | Non
             tot[k] += p.attrs.get(k, 0.0)
     miles = tot["loaded_mi"] + tot["empty_mi"]
     out = {k: round(v, 2) for k, v in tot.items()}
+    spot_offered = sum(1 for l in loads if l.optional) if loads else 0
+    spot_taken = sum(1 for p in paths for li in p.loads if loads[li].optional) if loads else 0
+    firm_total = n_loads - spot_offered
+    firm_served = int(round(tot["loads"])) - spot_taken
     out.update({
-        "loads_total": n_loads,
+        # contract loads, plus the spot offers the plan chose to take
+        "loads_total": firm_total + spot_taken,
         "loads_served": int(round(tot["loads"])),
+        "contract_total": firm_total,
+        "contract_served": firm_served,
+        "spot_offered": spot_offered,
+        "spot_taken": spot_taken,
         "trucks_used": len(paths),
         "trucks_total": n_trucks,
         "total_mi": round(miles, 1),
         "empty_pct": round(100.0 * tot["empty_mi"] / miles, 2) if miles else 0.0,
         "on_time_pct": round(100.0 * (1 - tot["late_stops"] / tot["stops"]), 2) if tot["stops"] else 100.0,
-        "served_pct": round(100.0 * tot["loads"] / n_loads, 2) if n_loads else 100.0,
+        "served_pct": round(100.0 * firm_served / firm_total, 2) if firm_total else 100.0,
         "revenue_per_mile": round(tot["revenue"] / miles, 3) if miles else 0.0,
         "co2_t": round(tot["co2_kg"] / 1000.0, 3),
         "home_pct": round(100.0 * tot["ends_home"] / len(paths), 1) if paths else 100.0,
     })
     if loads is not None:
-        out["revenue_offered"] = round(sum(l.revenue for l in loads), 2)
+        out["revenue_offered"] = round(sum(l.revenue for l in loads if not l.optional), 2)
     return out
 
 
@@ -384,7 +394,7 @@ def solve_ftl(trucks: list[Truck], loads: list[Load], dist: DistFn, spec: Object
             zs.append(m.var(cost=sum(coef[k] * p.attrs.get(k, 0.0) for k in coef), ub=1.0, integer=True))
         us = []  # u_l = 1 when load l is left unserved
         for load in loads:
-            pen = spec.unserved_penalty(load.revenue, cost, load.must_serve, load.priority)
+            pen = 0.0 if load.optional else spec.unserved_penalty(load.revenue, cost, load.must_serve, load.priority)
             us.append(m.var(cost=pen, ub=1.0))
         rows = {"truck": [], "load": [], "limits": {}}
         by_truck: dict[int, dict[int, float]] = {}
@@ -436,8 +446,9 @@ def solve_ftl(trucks: list[Truck], loads: list[Load], dist: DistFn, spec: Object
                 q = float(L["max_empty_pct"]) / 100.0
                 rows["limits"]["max_empty_pct"] = m.row({zs[j]: p.attrs["empty_mi"] - q * (p.attrs["empty_mi"] + p.attrs["loaded_mi"]) for j, p in enumerate(paths)}, ub=0.0, name="empty_cap")
             if L.get("min_served_pct") is not None:
-                need = math.ceil(len(loads) * float(L["min_served_pct"]) / 100.0 - 1e-9)
-                rows["limits"]["min_served_pct"] = m.row({u: 1.0 for u in us}, ub=float(len(loads) - need), name="serve_target")
+                firm = [i for i, l in enumerate(loads) if not l.optional]  # the target is on contract freight
+                need = math.ceil(len(firm) * float(L["min_served_pct"]) / 100.0 - 1e-9)
+                rows["limits"]["min_served_pct"] = m.row({us[i]: 1.0 for i in firm}, ub=float(len(firm) - need), name="serve_target")
             if L.get("min_profit") is not None:
                 rows["limits"]["min_profit"] = m.row({zs[j]: p.attrs["profit"] for j, p in enumerate(paths)}, lb=float(L["min_profit"]), name="profit_floor")
         return m, zs, us, rows
@@ -497,7 +508,11 @@ def solve_ftl(trucks: list[Truck], loads: list[Load], dist: DistFn, spec: Object
     for li, load in enumerate(loads):
         if li in served:
             continue
-        if li not in has_path:
+        if load.optional:
+            reason = "spot_not_taken"
+            note = ("No truck can reach this load-board offer in time." if li not in has_path
+                    else "A load-board offer that does not pay for the miles it adds, or that a better load displaced.")
+        elif li not in has_path:
             reason = "no_feasible_truck"
             note = "No truck with the right equipment can reach the pickup inside its window."
         elif spec.allows_decline():
@@ -541,6 +556,8 @@ def solve_baseline(trucks: list[Truck], loads: list[Load], dist: DistFn, cost: C
     unserved = []
     for li in sorted(range(len(loads)), key=lambda i: loads[i].pu_open):
         load = loads[li]
+        if load.optional:
+            continue  # the manual rule does not chase load-board freight
         best = None
         for ti, truck in enumerate(trucks):
             if not _equip_ok(truck, load):

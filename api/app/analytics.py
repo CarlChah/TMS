@@ -46,9 +46,11 @@ def overview(db: Session) -> dict:
     today0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return {
         "now": now.isoformat(), "day": int(days) + 1,
-        "orders": dict(by_status), "orders_total": len(orders),
-        "open_orders": sum(by_status[s] for s in ("booked", "planned", "dispatched", "picked_up", "in_transit")),
-        "unassigned": sum(1 for o in orders if o.status == "booked" and o.mode == "FTL"),
+        "orders": dict(by_status), "orders_total": sum(1 for o in orders if o.status != "expired"),
+        "open_orders": sum(1 for o in orders if o.status in ("planned", "dispatched", "picked_up", "in_transit") or (o.status == "booked" and o.source != "spot")),
+        "unassigned": sum(1 for o in orders if o.status == "booked" and o.mode == "FTL" and o.source != "spot"),
+        "spot_offers": sum(1 for o in orders if o.status == "booked" and o.source == "spot"),
+        "spot_hauled": sum(1 for o in orders if o.source == "spot" and o.status not in ("booked", "expired", "cancelled")),
         "delivered": len(done), "delivered_today": sum(1 for o in done if o.delivered_at and o.delivered_at >= today0),
         "on_time_pct": _pct(len(done) - len(late), len(done)) if done else 100.0,
         "revenue": round(revenue, 2), "cost": round(cost, 2), "overhead": round(overhead, 2), "margin": round(revenue - cost - overhead, 2),

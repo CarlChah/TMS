@@ -72,7 +72,7 @@ def order_dict(o: M.Order, terms: dict | None = None) -> dict:
         "accessorials": o.accessorials, "miles": round(o.miles, 1), "revenue": round(o.revenue, 2), "cost": round(o.cost, 2), "margin": round(o.revenue - o.cost, 2),
         "co2_kg": round(o.co2_kg, 1), "created_at": iso(o.created_at), "picked_up_at": iso(o.picked_up_at), "delivered_at": iso(o.delivered_at),
         "pickup_late_min": o.pickup_late_min, "delivery_late_min": o.delivery_late_min, "late_cause": o.late_cause, "detention_min": o.detention_min,
-        "notes": o.notes, "locked": o.locked, "rate": o.rate,
+        "notes": o.notes, "locked": o.locked, "rate": o.rate, "source": o.source,
         "origin_terminal": t[o.origin_terminal_id].code if o.origin_terminal_id in t else None,
         "dest_terminal": t[o.dest_terminal_id].code if o.dest_terminal_id in t else None,
         "at_terminal": t[o.at_terminal_id].code if o.at_terminal_id in t else None,
@@ -234,8 +234,10 @@ async def ws(sock: WebSocket):
 # ----------------------------------------------------------------------------- orders
 @app.get("/api/orders")
 def list_orders(db: Session = Depends(get_db), status: str | None = None, mode: str | None = None, q: str | None = None, customer_id: int | None = None,
-                limit: int = Query(100, le=1000), offset: int = 0, sort: str = "pickup"):
+                limit: int = Query(100, le=1000), offset: int = 0, sort: str = "pickup", source: str | None = None):
     qy = select(M.Order).where(M.Order.status != "forecast")
+    if source:
+        qy = qy.where(M.Order.source == source)
     if status:
         qy = qy.where(M.Order.status.in_(status.split(",")))
     if mode:
@@ -500,7 +502,7 @@ def board(db: Session = Depends(get_db), hours: int = Query(72, ge=12, le=240), 
         blocks = sorted(by_tr.get(t.id, []), key=lambda b: b["start"])
         for b in blocks:
             os_ = [onum[i] for i in b["order_ids"] if i in onum]
-            b["label"] = (os_[0].number if len(os_) == 1 else (f"{len(os_)} shipments" if os_ else ("Empty move" if b["kind"] == "reposition" else b["number"])))
+            b["label"] = (os_[0].number if len(os_) == 1 else (f"{len(os_)} shipments" if os_ else ("Empty move" if b["kind"] in ("reposition", "linehaul") else b["number"])))
             b["lane"] = f"{os_[0].origin.city} to {os_[0].dest.city}" if len(os_) == 1 else b["to"]
         rows.append({"tractor_id": t.id, "unit": t.unit, "kind": t.kind, "role": t.role, "status": t.status, "driver": d.name if d else None,
                      "home": tb[t.home_terminal_id].code, "at": tb[t.terminal_id].code if t.terminal_id in tb else None,

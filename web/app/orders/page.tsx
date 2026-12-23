@@ -5,7 +5,7 @@ import { Chip, Drawer, Loading, Term } from "@/components/ui";
 import { STAGE_LABEL, api, fmtT, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
-const STATUSES = ["booked", "planned", "dispatched", "picked_up", "in_transit", "delivered", "invoiced", "declined", "cancelled"];
+const STATUSES = ["booked", "planned", "dispatched", "picked_up", "in_transit", "delivered", "invoiced", "declined", "cancelled", "expired"];
 
 function NewOrder({ onClose, onMade }: { onClose: () => void; onMade: (id: number) => void }) {
   const { meta, sim, toast } = useLive();
@@ -124,7 +124,7 @@ export default function Orders() {
             <tbody>
               {data.orders.map((o: any) => (
                 <tr key={o.id} className="click" onClick={() => detail.openOrder(o.id)}>
-                  <td className="mono nowrap">{o.number} <span className="chip">{o.mode}</span></td>
+                  <td className="mono nowrap">{o.number} <span className="chip">{o.mode}</span>{o.source === "spot" && <span className="chip warn" style={{ marginLeft: 4 }} title="An offer from the load board, not a contract customer's order">spot</span>}</td>
                   <td className="nowrap"><Chip s={o.status} />{o.stage && <div className="tiny muted">{STAGE_LABEL[o.stage]}</div>}{o.delivery_late_min > 1 && <div className="tiny" style={{ color: "var(--bad2)" }}>late</div>}</td>
                   <td>{o.customer}</td><td>{o.origin.city}, {o.origin.state}</td><td>{o.dest.city}, {o.dest.state}</td>
                   <td className="mono nowrap">{fmtT(o.pickup_open)}</td><td className="mono nowrap">{fmtT(o.delivery_close)}</td>

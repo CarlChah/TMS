@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tms_optimizer.hos import HosClock, drive, off_duty, on_duty, required_stop
+from tms_optimizer.ltl import pnd_drive_minutes
 
 from .. import billing, planning
 from .. import models as M
@@ -37,6 +38,8 @@ RISK_RANK = {"ok": 0, "amber": 1, "red": 2}
 def _min(a: datetime, b: datetime) -> float:
     return (a - b).total_seconds() / 60.0
 
+
+TURN_MILES = 250.0  # a linehaul run this short is an out-and-back inside one shift
 
 class Engine:
     def __init__(self) -> None:
@@ -91,6 +94,10 @@ class Engine:
     def _release_orders(self, db: Session, t1: datetime) -> None:
         for o in db.scalars(select(M.Order).where(M.Order.status == "forecast", M.Order.created_at <= t1)):
             o.status = "booked"
+            if o.source == "spot":
+                S.log(db, "spot_offer", f"Load board: {o.origin.city}, {o.origin.state} to {o.dest.city}, {o.dest.state} for ${o.revenue:,.0f}, "
+                      f"pickup {o.pickup_open:%a %H:%M} ({o.number}).", "order", o.id, "load board", ts=t1)
+                continue
             S.log(db, "order_booked", f"New {o.mode} order {o.number} from {o.customer.name}: {o.origin.city}, {o.origin.state} to "
                   f"{o.dest.city}, {o.dest.state}, pickup {o.pickup_open:%a %H:%M}.", "order", o.id, "customer", ts=t1)
 
@@ -202,10 +209,18 @@ class Engine:
         if first:
             cnt["booted"] = True
             S.touch(st, "counters")
-        if crossed(5.5) or (first and 5.5 <= t1.hour + t1.minute / 60 < 12):
+        weekday = t1.weekday() < 5  # LTL terminals work Monday to Friday; drivers get their weekend reset
+        if weekday and (crossed(6.0) or (first and 6.0 <= t1.hour + t1.minute / 60 < 11)):
             planning.plan_pnd(db)
-        if crossed(19.5):
+        if crossed(11.5) and weekday:
+            planning.plan_pnd(db, wave="midday")  # trucks back early take what the morning left
+        if crossed(19.5) and weekday:
             planning.plan_linehaul(db)
+            db.flush()
+            busy = {tr.tractor_id for tr in db.scalars(select(M.Trip).where(M.Trip.status.in_(planning.OPEN_TRIP)))}
+            for t in db.scalars(select(M.Tractor).where(M.Tractor.role == "linehaul", M.Tractor.status == "available")):
+                if t.id not in busy and t.driver_id and t.home_terminal_id and t.terminal_id != t.home_terminal_id:
+                    self.send_home(db, t, "autopilot", "no freight for the run back tonight")
         every = float(st.settings.get("replan_hours", 4))
         slot = int((t1 - st.start).total_seconds() // (every * 3600))
         if first or cnt.get("ftl_slot") != slot or cnt.get("ftl_dirty"):
@@ -256,7 +271,8 @@ class Engine:
     def _start(self, db: Session, trip: M.Trip, tractor: M.Tractor, driver: M.Driver, t1: datetime) -> None:
         clock = planning.driver_clock(driver, t1)
         need = required_stop(clock)
-        driver.hos = clock.as_dict()
+        driver.__dict__.pop("_cycle_loaded", None)
+        planning.save_clock(driver, clock, t1)
         home = db.get(M.Terminal, driver.home_terminal_id)
         if driver.left_home is None and home is not None and haversine(tractor.lon, tractor.lat, home.lon, home.lat) < 60:
             driver.left_home = t1
@@ -305,7 +321,7 @@ class Engine:
     def speed(self, trip: M.Trip, eid: int, lon: float, lat: float, c: dict) -> tuple[float, float, str]:
         """Current speed (mph), the slowdown factor and its cause."""
         if trip.kind == "pnd":
-            base = c["city_mph"]
+            base = c["city_mph"] if eid < 0 else 50.0  # streets near the stop, highway in between
         elif eid < 0:
             base = 42.0
         else:
@@ -326,7 +342,8 @@ class Engine:
         tractor = db.get(M.Tractor, trip.tractor_id)
         driver = db.get(M.Driver, trip.driver_id)
         stt = dict(trip.state or {})
-        clock = HosClock.from_dict(driver.hos)
+        clock = planning.load_clock(driver, t0)
+        driver.__dict__["_cycle_loaded"] = clock.cycle  # what save_clock measures this step's work against
         t = t0
         left = dt
         guard = 0
@@ -439,7 +456,7 @@ class Engine:
             trip.state = dict(stt)
         if trip.status == "in_progress":
             trip.state = dict(stt)
-            driver.hos = clock.as_dict()
+            planning.save_clock(driver, clock, t)
 
     def _arrive(self, db, trip, stop, stt, tractor, driver, t, c) -> None:
         stop.actual_arrive = t
@@ -543,7 +560,7 @@ class Engine:
                 near = (d, term)
         tractor.terminal_id = near[1].id if near else None
         driver.status, driver.off_since = "off", t
-        driver.hos = clock.as_dict()
+        planning.save_clock(driver, clock, t)
         home = db.get(M.Terminal, driver.home_terminal_id)
         if home is not None and haversine(last.lon, last.lat, home.lon, home.lat) < 60:
             driver.left_home = None
@@ -562,6 +579,11 @@ class Engine:
         st = S.sim(db)
         if trip.kind in ("ftl", "reposition"):
             st.counters["ftl_dirty"] = st.counters.get("ftl_dirty", False)
+        if trip.kind == "linehaul" and st.settings.get("autopilot", True) and tractor.home_terminal_id and tractor.terminal_id != tractor.home_terminal_id:
+            # a short run turns straight round; a long one lays over and brings tomorrow night's freight back
+            home = db.get(M.Terminal, tractor.home_terminal_id)
+            if home is not None and graph().miles(tractor.lon, tractor.lat, home.lon, home.lat) <= TURN_MILES:
+                self.send_home(db, tractor, "autopilot", "turning back after the linehaul run")
 
     def _end_breakdown(self, db, trip, stt, tractor, driver, clock, t):
         swap = stt.pop("swap_to", None)
@@ -573,7 +595,7 @@ class Engine:
             new_t = db.get(M.Tractor, swap)
             new_d = db.get(M.Driver, new_t.driver_id) if new_t else None
             if new_t is not None and new_d is not None and new_t.status == "available":
-                driver.hos = clock.as_dict()
+                planning.save_clock(driver, clock, t)
                 driver.status, driver.off_since = "off", t
                 tractor.status = "down"
                 tractor.down_until = sig.end if sig else t + timedelta(hours=4)
@@ -626,7 +648,7 @@ class Engine:
         for trip in db.scalars(select(M.Trip).where(M.Trip.status == "in_progress")):
             stt = trip.state or {}
             driver = db.get(M.Driver, trip.driver_id)
-            clock = HosClock.from_dict(driver.hos)
+            clock = planning.load_clock(driver, t1)
             t = t1
             worst = "ok"
             worst_stop = None
@@ -657,8 +679,8 @@ class Engine:
                         clock = on_duty(clock, stop.dwell_min)
                         t += timedelta(minutes=stop.dwell_min)
                 else:
-                    mph = c["city_mph"] if trip.kind == "pnd" else c["mph"]
-                    el, clock, _ = drive(clock, stop.miles / mph * 60.0)
+                    wheel = pnd_drive_minutes(stop.miles, c["city_mph"]) if trip.kind == "pnd" else stop.miles / c["mph"] * 60.0
+                    el, clock, _ = drive(clock, wheel)
                     t += timedelta(minutes=el)
                     arr = t
                     if stop.window_open and t < stop.window_open and trip.kind == "ftl":
@@ -857,14 +879,32 @@ class Engine:
         t1 = S.now(db)
         home = db.get(M.Terminal, t.home_terminal_id)
         mi = graph().miles(t.lon, t.lat, home.lon, home.lat)
-        trip = M.Trip(number=S.next_number(db, "trip", "TR"), kind="reposition", driver_id=t.driver_id, tractor_id=t.id, trailer_id=t.trailer_id,
+        lh = t.role == "linehaul"  # an empty linehaul leg stays on the linehaul books, not the truckload ones
+        trip = M.Trip(number=S.next_number(db, "trip", "TR"), kind="linehaul" if lh else "reposition", driver_id=t.driver_id, tractor_id=t.id, trailer_id=t.trailer_id,
                       status="dispatched", planned_start=t1, planned_end=t1 + timedelta(minutes=mi / 55.0 * 60.0 * 1.4), planned_empty_mi=mi,
                       note=why)
-        trip.stops = [M.Stop(seq=0, kind="relocate", name=home.name, lon=home.lon, lat=home.lat, terminal_id=home.id, dwell_min=5.0, miles=mi, loaded=False,
+        trip.stops = [M.Stop(seq=0, kind="terminal" if lh else "relocate", name=home.name, lon=home.lon, lat=home.lat, terminal_id=home.id, dwell_min=5.0, miles=mi, loaded=False,
                              planned_arrive=trip.planned_end, planned_depart=trip.planned_end)]
+        ride = []
+        if lh and t.terminal_id:
+            # freight already on this dock for the home terminal rides back instead of waiting for tonight
+            wt = pal = 0.0
+            for o in db.scalars(select(M.Order).where(M.Order.mode == "LTL", M.Order.at_terminal_id == t.terminal_id, M.Order.dest_terminal_id == home.id,
+                                                      M.Order.stage.in_(("at_origin_terminal", "at_hub"))).order_by(M.Order.delivery_close)):
+                if wt + o.weight <= 40000 and pal + o.pallets <= 25:
+                    ride.append(o.id)
+                    wt, pal = wt + o.weight, pal + o.pallets
+            if ride:
+                st0 = trip.stops[0]
+                st0.order_ids, st0.drop_ids, st0.loaded, st0.dwell_min = ride, ride, True, 30.0
+                trip.planned_loaded_mi, trip.planned_empty_mi = mi, 0.0
+                trip.state = {"origin_terminal": t.terminal_id, "load_ids": ride}
         db.add(trip)
         db.flush()
-        S.log(db, "reposition", f"{t.unit} heads home empty to {home.name} ({mi:,.0f} mi): {why or 'sent by dispatcher'}.", "trip", trip.id, actor, ts=t1)
+        if ride:
+            S.log(db, "linehaul_return", f"{t.unit} runs back to {home.name} with {len(ride)} shipments that were waiting ({mi:,.0f} mi).", "trip", trip.id, actor, ts=t1)
+        else:
+            S.log(db, "reposition", f"{t.unit} heads home empty to {home.name} ({mi:,.0f} mi): {why or 'sent by dispatcher'}.", "trip", trip.id, actor, ts=t1)
         return trip
 
 

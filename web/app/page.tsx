@@ -42,7 +42,7 @@ export default function ControlTower() {
           <Tile label="On time" term="On time" value={k.on_time_pct.toFixed(1)} unit="%" sub={`${k.delivered} delivered, ${k.delivered_today} today`} />
           <Tile label="Empty miles" term="Empty miles" value={k.empty_pct.toFixed(1)} unit="%" sub={`${num(k.empty_mi)} of ${num(k.empty_mi + k.loaded_mi)} mi`} />
           <Tile label="Revenue delivered" value={money(k.revenue)} sub={`${money(k.revenue_per_mile, 2)} per mile driven`} />
-          <Tile label="Open orders" value={k.open_orders} sub={`${k.unassigned} truckloads unassigned`} />
+          <Tile label="Open orders" value={k.open_orders} sub={`${k.unassigned} truckloads unassigned, ${k.spot_offers ?? 0} spot offers`} />
           <Tile label="CO2" term="CO2" value={num(k.co2_t, 1)} unit="t" sub={`${num(k.gallons)} gal of diesel`} />
         </div>
       )}

@@ -42,7 +42,7 @@ function KpiRow({ k, b }: { k: any; b?: any }) {
   return (
     <div className="grid g6">
       <Tile label="Profit" value={money(k.profit)} sub={<Delta v={k.profit} base={b?.profit} better="up" fmt={(n) => money(n)} />} />
-      <Tile label="Loads hauled" value={`${k.loads_served} / ${k.loads_total}`} sub={<Delta v={k.loads_served} base={b?.loads_served} better="up" fmt={(n) => num(n)} />} />
+      <Tile label="Loads hauled" value={`${k.contract_served ?? k.loads_served} / ${k.contract_total ?? k.loads_total}`} sub={k.spot_offered ? <>plus <b>{k.spot_taken}</b> of {k.spot_offered} <Term t="Spot market">spot offers</Term></> : <Delta v={k.loads_served} base={b?.loads_served} better="up" fmt={(n) => num(n)} />} />
       <Tile label="Empty miles" term="Deadhead" value={num(k.empty_pct, 1)} unit="%" sub={<Delta v={k.empty_mi} base={b?.empty_mi} better="down" fmt={(n) => num(n) + " mi"} />} />
       <Tile label="Emissions" value={num(k.co2_t, 1)} unit="t CO2" sub={<Delta v={k.co2_t} base={b?.co2_t} better="down" fmt={(n) => num(n, 1) + " t"} />} />
       <Tile label="On time" value={num(k.on_time_pct, 1)} unit="%" sub={k.late_hours > 0 ? `${num(k.late_hours, 1)} late hours` : "No late stops"} />
@@ -211,7 +211,7 @@ export default function Planning() {
                 <input type="checkbox" checked={obj.allow_decline !== false} onChange={(e) => set("allow_decline", e.target.checked ? null : false)} />
                 Allow the plan to turn down loads that lose money
               </label>
-              <div className="small muted" style={{ marginBottom: 10 }}>{problem.data ? `${problem.data.trucks.length} trucks and ${problem.data.loads.length} loads in this window.` : ""}</div>
+              <div className="small muted" style={{ marginBottom: 10 }}>{problem.data ? `${problem.data.trucks.length} trucks, ${problem.data.loads.filter((l: any) => !l.spot).length} contract loads and ${problem.data.loads.filter((l: any) => l.spot).length} spot offers in this window.` : ""}</div>
               <div className="row wrap">
                 <button className="btn primary" onClick={solve} disabled={!!busy}>{busy === "solve" ? "Solving…" : "Solve"}</button>
                 <button className="btn" disabled={!!busy} title="The live engine re-plans with this goal every few hours" onClick={() => setSetting({ objective: body().objective, ftl_max_chain: chain, ftl_horizon_hours: horizon }).then(() => toast("The live engine now plans with this goal."))}>Use as standing goal</button>
@@ -259,7 +259,7 @@ export default function Planning() {
                               {r.legs.map((g: any, i: number) => (
                                 <div key={g.load_id} className="small">
                                   <span className="mono">{lm[g.load_id]?.number}</span> {lm[g.load_id]?.origin} to {lm[g.load_id]?.dest}
-                                  {i > 0 && <span className="chip acc" style={{ marginLeft: 6, height: 17 }}>backhaul</span>}
+                                  {i > 0 && <span className="chip acc" style={{ marginLeft: 6, height: 17 }}>backhaul</span>}{lm[g.load_id]?.spot && <span className="chip warn" style={{ marginLeft: 6, height: 17 }}>spot</span>}
                                   {sel === r.truck_id && <div className="tiny muted">{num(g.deadhead_mi)} mi empty to the pickup, load {at(g.start_pu)}, deliver {at(g.start_dl)}{g.rests ? `, ${g.rests} rest${g.rests > 1 ? "s" : ""}` : ""}{g.late_dl > 0 ? `, ${num(g.late_dl / 60, 1)} h late` : ""}</div>}
                                 </div>
                               ))}
@@ -278,7 +278,7 @@ export default function Planning() {
                     <div className="pb scroll" style={{ maxHeight: 260 }}>
                       {!sol.unserved?.length ? <div className="empty">Every load in the window is hauled.</div> : sol.unserved.map((u: any) => (
                         <div key={u.load_id} className="small" style={{ marginBottom: 9 }}>
-                          <b className="mono">{lm[u.load_id]?.number}</b> {lm[u.load_id]?.origin} to {lm[u.load_id]?.dest} <span className="muted">· {money(lm[u.load_id]?.revenue)}</span>
+                          <b className="mono">{lm[u.load_id]?.number}</b> {lm[u.load_id]?.spot && <span className="chip warn" style={{ height: 17 }}>spot</span>} {lm[u.load_id]?.origin} to {lm[u.load_id]?.dest} <span className="muted">· {money(lm[u.load_id]?.revenue)}</span>
                           <div className="tiny muted">{u.note}{u.best_standalone_profit != null && ` Best single-truck result: ${money(u.best_standalone_profit)}.`}</div>
                         </div>
                       ))}

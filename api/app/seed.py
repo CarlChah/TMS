@@ -101,7 +101,7 @@ COMMODITY_CLASS = {"Paper and packaging": 55, "Food and beverage": 60, "Building
 REEFER = {"Refrigerated food", "Produce", "Pharmaceuticals"}
 
 # tractors by home terminal: (sleepers for long haul, city day cabs, linehaul day cabs)
-FLEET = {"BOS": (15, 4, 5), "PWM": (2, 1, 1), "HFD": (4, 2, 2), "ALB": (3, 2, 1), "EWR": (7, 2, 2), "HAR": (4, 2, 1)}
+FLEET = {"BOS": (14, 5, 5), "PWM": (2, 2, 1), "HFD": (4, 2, 2), "ALB": (3, 2, 1), "EWR": (6, 3, 2), "HAR": (4, 2, 2)}
 
 
 def _jitter(rng: random.Random, lon: float, lat: float, miles: float) -> tuple[float, float]:
@@ -206,7 +206,7 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
         o = day.replace(hour=0, minute=0) + timedelta(hours=float(loc["open_hour"]) + rng.choice([0, 0, 1, 2, 3]))
         return o, min(o + timedelta(hours=span), day.replace(hour=0, minute=0) + timedelta(hours=float(loc["close_hour"])))
 
-    n_ftl = int(round(172 * scale * days / 14))
+    n_ftl = int(round(150 * scale * days / 14))
     n_ltl = int(round(480 * scale * days / 14))
     weekday_w = [1.0, 1.1, 1.1, 1.05, 0.95, 0.25, 0.1]
 
@@ -223,10 +223,10 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
 
     for i in range(n_ftl):
         roll = rng.random()
-        if roll < 0.50:  # headhaul out of the Northeast
+        if roll < 0.44:  # headhaul out of the Northeast
             o_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
             d_term = rng.choices(markets, [market_w[m] for m in markets])[0]
-        elif roll < 0.78:  # backhaul into the Northeast: scarcer than the freight going out
+        elif roll < 0.80:  # backhaul into the Northeast: a little scarcer than the freight going out
             o_term = rng.choices(markets, [market_w[m] for m in markets])[0]
             d_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
         elif roll < 0.92:  # regional
@@ -247,6 +247,33 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
                            freight_class=COMMODITY_CLASS.get(cust["industry"], 70), equipment="reefer" if reefer else "dryvan",
                            commodity=cust["industry"], service="expedited" if rng.random() < 0.08 else "standard", accessorials=[],
                            created_at=created(pu_o, (20, 110)), transit_slack=rng.uniform(1.25, 1.6)))
+    # Load-board offers: freight other shippers post on the spot market, mostly out of the
+    # markets where trucks end up. It pays less than contract freight and nobody is let
+    # down if it is left, so the planner takes it only when it beats driving home empty.
+    for i in range(int(round(n_ftl * 0.65))):
+        roll = rng.random()
+        if roll < 0.62:
+            o_term = rng.choices(markets, [market_w[m] for m in markets])[0]
+            d_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
+        elif roll < 0.82:
+            o_term = rng.choice(markets)
+            d_term = rng.choice([t for t in markets if t != o_term])
+        else:
+            o_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
+            d_term = rng.choices(markets, [market_w[m] for m in markets])[0]
+        ships = [l for l in shipper_locs if l["terminal"] == o_term]
+        origin = rng.choice(ships) if ships else rng.choice(by_term[o_term])
+        dest = rng.choice([l for l in by_term[d_term] if l["code"] != origin["code"]])
+        cust = cust_by_code[origin["customer"]]
+        if cust["industry"] in REEFER:
+            continue
+        day = pick_day()
+        pu_o, pu_c = window(day, origin, rng.choice([4, 6, 8]))
+        orders.append(dict(mode="FTL", customer=cust["code"], origin=origin["code"], dest=dest["code"], pickup_open=pu_o, pickup_close=pu_c,
+                           weight=round(rng.uniform(18000, 44000), -2), pallets=rng.choice([18, 20, 22, 24, 26]),
+                           freight_class=COMMODITY_CLASS.get(cust["industry"], 70), equipment="dryvan", commodity=cust["industry"],
+                           service="standard", accessorials=[], created_at=created(pu_o, (8, 40)), transit_slack=rng.uniform(1.35, 1.7),
+                           source="spot", spot_factor=round(rng.uniform(0.62, 0.9), 2)))
     for i in range(n_ltl):
         o_term = rng.choices(ltl_terms, [10, 2, 4, 3, 6, 4])[0]
         d_term = rng.choices(ltl_terms, [9, 3, 4, 3, 6, 4])[0]
@@ -255,6 +282,8 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
         dest = rng.choice([l for l in by_term[d_term] if l["code"] != origin["code"] and l["kind"] == "receiver"])
         cust = cust_by_code[origin["customer"]]
         day = pick_day()
+        while day.weekday() >= 5:  # LTL terminals work Monday to Friday
+            day = pick_day()
         while day.weekday() >= 5:
             day = pick_day()
         o = day + timedelta(hours=max(float(origin["open_hour"]), rng.choice([8, 9, 10, 11, 12, 13])))

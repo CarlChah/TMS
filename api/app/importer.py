@@ -32,6 +32,14 @@ COST_DEFAULTS = {
 }
 
 
+def spot_rate(r: dict, factor: float) -> dict:
+    """Load-board freight pays the market rate of the day, here a share of the contract price."""
+    adj = round(r["total"] * (factor - 1.0), 2)
+    word = "discount" if adj < 0 else "premium"
+    lines = r["lines"] + [{"code": "spot", "label": f"Spot market {word}, {abs(factor - 1) * 100:.0f}%", "amount": adj}]
+    return {"lines": lines, "total": round(r["total"] + adj, 2)}
+
+
 def validate(ds: dict) -> list[str]:
     """Plain-language problems with a dataset. Empty means it can be loaded."""
     errs = []
@@ -143,11 +151,14 @@ def load_dataset(db: Session, ds: dict) -> M.Company:
         else:
             d_open, d_close = delivery_window(o["mode"], o["pickup_open"], o["pickup_close"], miles, b, o.get("service", "standard"), o.get("transit_slack", 1.3))
         r = rate_order({**o, "miles": miles, "origin_state": a.state, "dest_state": b.state}, rates)
+        if o.get("source") == "spot":
+            r = spot_rate(r, float(o.get("spot_factor", 0.75)))
         ltl = o["mode"] == "LTL"
         db.add(M.Order(company_id=cid, number=f"{'F' if not ltl else 'L'}{100000 + n}", customer_id=custs[o["customer"]].id, mode=o["mode"],
                        origin_id=a.id, dest_id=b.id, pickup_open=o["pickup_open"], pickup_close=o["pickup_close"], delivery_open=d_open,
                        delivery_close=d_close, weight=o["weight"], pallets=o["pallets"], freight_class=o.get("freight_class", 70),
                        equipment=o.get("equipment", "dryvan"), commodity=o.get("commodity", ""), service=o.get("service", "standard"),
+                       source=o.get("source", "contract"),
                        accessorials=o.get("accessorials", []), miles=miles, status="forecast" if o["created_at"] > start else "booked",
                        origin_terminal_id=a.terminal_id if ltl else None, dest_terminal_id=b.terminal_id if ltl else None,
                        created_at=o["created_at"], rate=r, revenue=r["total"]))
@@ -162,7 +173,7 @@ def delivery_window(mode: str, pu_open, pu_close, miles: float, dest: M.Location
     from tms_optimizer.hos import transit_minutes
 
     if mode == "LTL":
-        days = 1 if service == "expedited" or miles < 420 else 2
+        days = 1 if service == "expedited" or miles < 260 else 2  # next day on short lanes, second day beyond
         day = pu_open.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=days)
         while day.weekday() >= 5:
             day += timedelta(days=1)
