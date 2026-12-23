@@ -127,17 +127,17 @@ export function Columns({ data, height = 180, fmt = compact, color = "var(--s1)"
 }
 
 /** One bar split into parts, with a legend that carries the numbers. */
-export function StackBar({ parts, fmt = compact }: { parts: { label: string; value: number }[]; fmt?: (v: number) => string }) {
+export function StackBar({ parts, fmt = compact }: { parts: { label: string; value: number; color?: string }[]; fmt?: (v: number) => string }) {
   const tot = parts.reduce((a, p) => a + Math.max(0, p.value), 0) || 1;
   return (
     <div>
       <div style={{ display: "flex", gap: 2, height: 18, marginBottom: 10 }}>
-        {parts.map((p, i) => p.value > 0 && <div key={p.label} title={`${p.label}: ${fmt(p.value)}`} style={{ width: (100 * p.value) / tot + "%", background: SERIES[i % SERIES.length], borderRadius: i === 0 ? "4px 0 0 4px" : i === parts.length - 1 ? "0 4px 4px 0" : 0 }} />)}
+        {parts.map((p, i) => p.value > 0 && <div key={p.label} title={`${p.label}: ${fmt(p.value)}`} style={{ width: (100 * p.value) / tot + "%", background: p.color || SERIES[i % SERIES.length], borderRadius: i === 0 ? "4px 0 0 4px" : i === parts.length - 1 ? "0 4px 4px 0" : 0 }} />)}
       </div>
       <div className="barlist" style={{ gridTemplateColumns: "1fr auto auto" }}>
         {parts.map((p, i) => (
           <div key={p.label} style={{ display: "contents" }}>
-            <span><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: SERIES[i % SERIES.length], marginRight: 8 }} />{p.label}</span>
+            <span><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: p.color || SERIES[i % SERIES.length], marginRight: 8 }} />{p.label}</span>
             <span className="mono">{fmt(p.value)}</span>
             <span className="mono muted">{((100 * p.value) / tot).toFixed(0)}%</span>
           </div>

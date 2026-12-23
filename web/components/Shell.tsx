@@ -84,6 +84,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <input type="checkbox" checked={!!sim?.settings?.random_signals} onChange={(e) => setSetting({ random_signals: e.target.checked })} />
           <span title="Let the simulator invent traffic, weather, breakdowns and dock delays">Random signals</span>
         </label>
+        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
+          <input type="checkbox" checked={sim?.settings?.broker_overflow !== false} onChange={(e) => setSetting({ broker_overflow: e.target.checked })} />
+          <Term t="Brokering a load">Partner carriers</Term>
+        </label>
         <span className="grow" />
         <span className="row small muted" style={{ gap: 6 }}>
           <i className={"dot " + (connected ? "live" : "off")} /> {connected ? "Live" : "Reconnecting"}

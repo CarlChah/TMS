@@ -15,6 +15,8 @@ from .rating import DEFAULT_RATES, rate_order
 
 DEFAULT_SETTINGS = {
     "autopilot": True,  # plan and dispatch without waiting for a dispatcher
+    "broker_overflow": True,  # hand truckloads no truck of ours can cover to a partner carrier
+    "broker_max_loss_pct": 6.0,  # ... unless the partner's price is more than this far above what the customer pays
     "autopilot_cost_limit": 600.0,  # apply suggested fixes up to this cost automatically
     "random_signals": True,  # the simulator invents traffic, weather and breakdowns
     "signal_intensity": 1.0,

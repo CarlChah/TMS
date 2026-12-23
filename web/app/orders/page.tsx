@@ -5,7 +5,7 @@ import { Chip, Drawer, Loading, Term } from "@/components/ui";
 import { STAGE_LABEL, api, fmtT, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
-const STATUSES = ["booked", "planned", "dispatched", "picked_up", "in_transit", "delivered", "invoiced", "declined", "cancelled", "expired"];
+const STATUSES = ["booked", "planned", "dispatched", "picked_up", "in_transit", "brokered", "delivered", "invoiced", "declined", "cancelled", "expired"];
 
 function NewOrder({ onClose, onMade }: { onClose: () => void; onMade: (id: number) => void }) {
   const { meta, sim, toast } = useLive();

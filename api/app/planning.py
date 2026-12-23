@@ -1,6 +1,7 @@
 """Planning: turn the state of the carrier into optimizer inputs, and plans into trips."""
 from __future__ import annotations
 
+import random
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -255,18 +256,88 @@ def commit_ftl(db: Session, plan: M.Plan, actor: str = "dispatcher") -> dict:
     return {"trips": created}
 
 
-def decline_stale(db: Session, grace_hours: float = 5.0) -> int:
-    """Orders nobody could cover in time are handed to a partner carrier."""
+PARTNERS = ["Blue Ridge Transport", "Keystone Carriers", "Great Lakes Motor Freight", "Palmetto Logistics", "Lone Star Haulers", "Mohawk Valley Express"]
+
+
+def broker_quote(db: Session, o: M.Order) -> dict:
+    """What a partner carrier would charge to haul this load, and when it would deliver.
+
+    The price follows the market: usually a little under what the customer pays, sometimes over it.
+    """
+    rng = random.Random(S.sim(db).seed * 104729 + o.id)
     now = S.now(db)
+    buy = round(o.revenue * rng.uniform(0.85, 1.08), 2)
+    pickup = max(now + timedelta(hours=3), o.pickup_open)
+    drive_h = o.miles / 50.0
+    transit_h = drive_h + 10.0 * int(drive_h // 11.0) + 3.0  # ten hours of rest after each eleven of driving, plus dock time
+    if rng.random() < 0.18:
+        transit_h += rng.uniform(3.0, 10.0)  # partners run late now and then
+    deliver = max(pickup + timedelta(hours=transit_h), o.delivery_open)
+    return {"carrier": rng.choice(PARTNERS), "buy": buy, "margin": round(o.revenue - buy, 2), "pickup": pickup.isoformat(), "deliver": deliver.isoformat(),
+            "late_min": round(max(0.0, _min(deliver, o.delivery_close)), 1)}
+
+
+def broker_order(db: Session, o: M.Order, actor: str = "dispatcher", quote: dict | None = None) -> dict:
+    """Hand a truckload to a partner carrier: we keep the customer and the invoice, they supply the truck."""
+    if o.mode != "FTL" or o.status != "booked":
+        raise ValueError("Only a booked truckload with no truck on it can be brokered out.")
+    q = quote or broker_quote(db, o)
+    o.status, o.carrier = "brokered", q["carrier"]
+    o.rate = {**(o.rate or {}), "broker": q}
+    o.notes = f"Hauled by {q['carrier']} for ${q['buy']:,.0f}."
+    S.log(db, "order_brokered", f"{o.number} handed to {q['carrier']} for ${q['buy']:,.0f} against ${o.revenue:,.0f} from the customer "
+          f"({'keeps' if q['margin'] >= 0 else 'costs'} ${abs(q['margin']):,.0f}).", "order", o.id, actor, {"quote": q})
+    return q
+
+
+def deliver_brokered(db: Session) -> int:
+    """Partner carriers report in: mark their loads picked up and delivered as the clock passes."""
+    now = S.now(db)
+    c = S.costs(db)
+    n = 0
+    for o in db.scalars(select(M.Order).where(M.Order.status == "brokered")):
+        q = (o.rate or {}).get("broker") or {}
+        if not q:
+            continue
+        pickup, deliver = datetime.fromisoformat(q["pickup"]), datetime.fromisoformat(q["deliver"])
+        if o.picked_up_at is None and pickup <= now:
+            o.picked_up_at = pickup
+            o.pickup_late_min = round(max(0.0, _min(pickup, o.pickup_close)), 1)
+        if deliver <= now:
+            o.status, o.delivered_at = "delivered", deliver
+            o.delivery_late_min = q.get("late_min", 0.0)
+            o.late_cause = "partner carrier" if o.delivery_late_min > 1 else ""
+            o.cost = q["buy"]
+            o.co2_kg = round(o.miles * 1.12 / c["mpg_full"] * c["co2_per_gallon"], 1)  # their truck, our shipment: counted with a typical empty share
+            S.log(db, "delivered", f"{o.number} delivered by {o.carrier}" + (f", {o.delivery_late_min / 60:.1f} h late" if o.delivery_late_min > 1 else ", on time") + ".",
+                  "order", o.id, "partner", ts=deliver)
+            n += 1
+    return n
+
+
+def decline_stale(db: Session, lead_hours: float = 2.0) -> int:
+    """Truckloads still without a truck as the pickup window runs out: lapse, broker out, or turn down."""
+    now = S.now(db)
+    st = S.sim(db).settings
     n = 0
     for o in db.scalars(select(M.Order).where(M.Order.status == "booked", M.Order.mode == "FTL",
-                                              M.Order.pickup_close < now - timedelta(hours=grace_hours))):
+                                              M.Order.pickup_close < now + timedelta(hours=lead_hours))):
         if o.source == "spot":
-            o.status, o.notes = "expired", "Load-board offer not taken."
+            if o.pickup_close < now:
+                o.status, o.notes = "expired", "Load-board offer not taken."
             continue
+        if o.locked:
+            continue  # a dispatcher is holding it
+        q = broker_quote(db, o)
+        if st.get("broker_overflow", True) and q["buy"] <= o.revenue * (1.0 + float(st.get("broker_max_loss_pct", 6.0)) / 100.0):
+            broker_order(db, o, "autopilot", q)
+            n += 1
+            continue
+        if o.pickup_close >= now - timedelta(hours=3):
+            continue  # still inside the window: a truck may yet come free
         o.status = "declined"
-        o.notes = "No truck could cover the pickup. Tendered to a partner carrier."
-        S.log(db, "order_declined", f"{o.number} could not be covered in time and was tendered to a partner carrier.", "order", o.id, "autopilot")
+        o.notes = "No truck of ours could cover the pickup, and no partner carrier at a workable price."
+        S.log(db, "order_declined", f"{o.number} was turned down: no truck in reach and partner carriers priced above the load.", "order", o.id, "autopilot")
         n += 1
     return n
 

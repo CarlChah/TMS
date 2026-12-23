@@ -158,11 +158,18 @@ export function OrderDrawer({ id, onClose, onTrip }: { id: number; onClose: () =
         <dt>Freight</dt><dd>{num(o.weight)} lb · {o.pallets} pallets · {o.commodity} · <Term t="Freight class">class</Term> {o.freight_class}</dd>
         <dt>Distance</dt><dd className="mono">{num(o.miles)} mi</dd>
         {o.mode === "LTL" && <><dt>Path</dt><dd>{o.origin_terminal} to {o.dest_terminal}{o.stage ? ` · ${STAGE_LABEL[o.stage] || o.stage}${o.at_terminal ? " (" + o.at_terminal + ")" : ""}` : ""}</dd></>}
-        {o.notes && <><dt>Notes</dt><dd>{o.notes}</dd></>}
+        {o.carrier && <><dt><Term t="Brokering a load">Hauled by</Term></dt><dd>{o.carrier}{o.rate?.broker && <> · they charge <span className="mono">{money(o.rate.broker.buy)}</span>, we {o.rate.broker.margin >= 0 ? "keep" : "lose"} <span className="mono" style={o.rate.broker.margin < 0 ? { color: "var(--bad2)" } : undefined}>{money(Math.abs(o.rate.broker.margin))}</span></>}</dd></>}
+        {o.notes && !o.carrier && <><dt>Notes</dt><dd>{o.notes}</dd></>}
       </dl>
       <div className="row wrap" style={{ margin: "14px 0" }}>
         {["booked", "planned", "dispatched"].includes(o.status) && <button className="btn sm" onClick={() => window.confirm(`Cancel ${o.number}?`) && act(`/api/orders/${id}/cancel`)}>Cancel order</button>}
         {o.status === "planned" && o.mode === "FTL" && <button className="btn sm" onClick={() => act(`/api/orders/${id}/unassign`)}>Take off its truck</button>}
+        {o.mode === "FTL" && o.source !== "spot" && ["booked", "planned"].includes(o.status) && <button className="btn sm" title="A partner carrier hauls it; we keep the customer and the invoice" onClick={async () => {
+          try {
+            const q = await api<any>(`/api/orders/${id}/broker-quote`);
+            if (window.confirm(`${q.carrier} will haul ${o.number} for ${money(q.buy)}. The customer pays ${money(o.revenue)}, so we ${q.margin >= 0 ? "keep" : "lose"} ${money(Math.abs(q.margin))}. Hand it over?`)) act(`/api/orders/${id}/broker`);
+          } catch (e: any) { toast(e.message, true); }
+        }}>Hand to a partner carrier</button>}
         {o.status === "delivered" && <button className="btn sm primary" onClick={() => act(`/api/orders/${id}/invoice`)}>Invoice now</button>}
       </div>
       <h3 style={{ margin: "6px 0 8px" }}>{o.invoice ? `Invoice ${o.invoice.number}` : "Price"}</h3>

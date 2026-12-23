@@ -96,6 +96,8 @@ The database is the single source of truth and the simulation advances it in fiv
 - **Exceptions**: when a truck will miss a window the system raises an alert with costed options (reschedule the appointment, hand the load to another truck, send a rescue truck). On autopilot it applies the cheap ones and logs what it did.
 - **Re-planning**: the truckload plan is re-solved every four hours and whenever something material changes. Trips you lock or dispatch by hand are planned around, never undone. A load that has been planned stays a commitment.
 - **Spot market**: a simulated load board posts one-off loads, mostly out of the markets where trucks end up. The planner takes one only when it beats driving home empty.
+- **Partner carriers**: when no truck of ours can reach a contract load in time, it is handed to a partner carrier at a quoted price. We keep the customer and the invoice, the screens show the margin kept or lost, and a load is only turned down when the partner price is too far above what the customer pays. A dispatcher can also hand a load over by hand from the order panel.
+- **Real driver hours**: 11 hours driving, 14-hour day, 30-minute break, 10 hours rest, and 70 hours on duty counted over a rolling eight days from a daily log.
 
 ## Layout
 

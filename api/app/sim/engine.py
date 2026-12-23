@@ -830,6 +830,7 @@ class Engine:
 
     # ------------------------------------------------------------------ housekeeping
     def _housekeeping(self, db: Session, t1: datetime, auto: bool, c: dict) -> None:
+        planning.deliver_brokered(db)
         billing.invoice_due(db)
         # repaired or serviced tractors come back
         for t in db.scalars(select(M.Tractor).where(M.Tractor.status.in_(("down", "maintenance")), M.Tractor.down_until.is_not(None))):

@@ -30,7 +30,7 @@ export default function Finance() {
   return (
     <div className="page">
       <div className="pagehead">
-        <div className="grow"><h1>Finance and emissions</h1><p>What the freight earned, what it cost to haul, and what it burned. Revenue counts when an order is delivered. Direct cost is fuel, driver pay, equipment and tolls for the miles driven.</p></div>
+        <div className="grow"><h1>Finance and emissions</h1><p>What the freight earned, what it cost to haul, and what it burned. Revenue counts when an order is delivered. Direct cost is fuel, driver pay, equipment and tolls for the miles driven, plus what partner carriers charged for loads handed to them.</p></div>
         <Tabs tabs={[["overview", "Overview"], ["margin", "Margin by customer and lane"], ["invoices", "Invoices"], ["pay", "Driver pay"]]} value={tab} onChange={setTab} />
       </div>
       {tab === "overview" && (
@@ -45,7 +45,7 @@ export default function Finance() {
           </div>
           <div className="grid g2">
             <div className="panel"><div className="ph"><h3>Revenue and direct cost by day</h3><Legend items={[{ label: "Revenue", color: "var(--s1)" }, { label: "Direct cost", color: "var(--s2)" }]} /></div><div className="pb"><LineChart data={(daily.data || []).map((d) => ({ label: d.label, values: [d.revenue, d.cost] }))} series={["Revenue", "Direct cost"]} fmt={(v) => money(v)} /></div></div>
-            <div className="panel"><div className="ph"><h3>Where the money goes</h3></div><div className="pb"><StackBar parts={[{ label: "Driver pay", value: data.cost.driver }, { label: "Fuel", value: data.cost.fuel }, { label: "Equipment", value: data.cost.equipment }, { label: "Tolls", value: data.cost.tolls }, { label: "Overhead", value: data.overhead }]} fmt={(v) => money(v)} />
+            <div className="panel"><div className="ph"><h3>Where the money goes</h3></div><div className="pb"><StackBar parts={[{ label: "Driver pay", value: data.cost.driver }, { label: "Fuel", value: data.cost.fuel }, { label: "Equipment", value: data.cost.equipment }, { label: "Tolls", value: data.cost.tolls }, ...(data.cost.purchased ? [{ label: "Partner carriers", value: data.cost.purchased, color: "var(--s5)" }] : []), { label: "Overhead", value: data.overhead, color: "#8e8d89" }]} fmt={(v) => money(v)} />
               <p className="small muted" style={{ marginBottom: 0 }}>All-in cost per mile driven: <b className="mono">{money(data.cost_per_mile, 2)}</b>.</p></div></div>
             <div className="panel">
               <div className="ph"><h3><Term t="Backhaul">What backhauls saved</Term></h3></div>
@@ -60,11 +60,12 @@ export default function Finance() {
             </div>
             <div className="panel"><div className="ph"><h3>Emissions by day</h3></div><div className="pb"><Columns data={(daily.data || []).map((d) => ({ label: d.label, value: d.co2_kg / 1000 }))} name="t CO2" fmt={(v) => num(v, 1) + " t"} color="var(--s3)" /></div></div>
             <div className="panel"><div className="ph"><h3>Revenue by mode</h3></div><div className="pb"><BarList rows={data.by_mode.map((r: any) => ({ label: r.key, value: r.revenue, note: `${r.orders} orders` }))} fmt={(v) => money(v)} /></div></div>
-            <div className="panel"><div className="ph"><h3>Receivables and lost revenue</h3></div><div className="pb">
-              <div className="grid g3">
+            <div className="panel"><div className="ph"><h3>Receivables, brokered and lost revenue</h3></div><div className="pb">
+              <div className="grid g2">
                 <Tile label="Invoiced" value={money(data.invoices.total)} sub={`${data.invoices.count} invoices`} />
                 <Tile label="Open" term="AR" value={money(data.invoices.open)} sub={`${money(data.invoices.paid)} paid`} />
                 <Tile label="Turned down" value={money(data.lost.declined_revenue)} sub={`${data.lost.declined} loads declined`} />
+                <Tile label="Brokered out" term="Brokering a load" value={money(data.brokered.revenue)} sub={`${data.brokered.loads} loads delivered by partners, ${data.brokered.margin >= 0 ? "kept" : "lost"} ${money(Math.abs(data.brokered.margin))}`} />
               </div></div></div>
           </div>
         </>

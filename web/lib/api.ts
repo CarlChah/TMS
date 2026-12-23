@@ -84,7 +84,7 @@ export const hrs = (min?: number | null) => (min == null ? "" : min >= 60 ? `${(
 
 export const STATUS_LABEL: Record<string, string> = {
   booked: "Booked", planned: "Planned", dispatched: "Dispatched", picked_up: "Picked up", in_transit: "In transit", delivered: "Delivered",
-  invoiced: "Invoiced", cancelled: "Cancelled", declined: "Tendered out", expired: "Offer lapsed", in_progress: "On the road", completed: "Completed",
+  invoiced: "Invoiced", cancelled: "Cancelled", declined: "Turned down", brokered: "With a partner carrier", expired: "Offer lapsed", in_progress: "On the road", completed: "Completed",
   available: "Available", on_trip: "On a trip", maintenance: "In the shop", down: "Broken down", off: "Off duty", driving: "Driving",
   on_duty: "At a dock", resting: "Resting", waiting: "Waiting",
 };
@@ -95,7 +95,7 @@ export const STAGE_LABEL: Record<string, string> = {
 export function statusTone(s: string): string {
   if (["delivered", "invoiced", "completed", "available"].includes(s)) return "good";
   if (["cancelled", "declined", "down"].includes(s)) return "bad";
-  if (["in_transit", "in_progress", "dispatched", "picked_up", "on_trip", "driving"].includes(s)) return "acc";
+  if (["in_transit", "in_progress", "dispatched", "picked_up", "on_trip", "driving", "brokered"].includes(s)) return "acc";
   if (["maintenance", "resting"].includes(s)) return "warn";
   return "";
 }

@@ -164,3 +164,32 @@ def test_two_days_of_operations_keep_the_books_straight(client):
     assert fin["revenue"] > 0 and fin["cost"]["total"] > 0 and fin["backhaul"]["empty_pct"] < 50
     for path in ("/api/orders/424242", "/api/trips/424242", "/api/plans/424242"):
         assert client.get(path).status_code == 404
+
+
+def test_a_truckload_can_be_handed_to_a_partner_carrier(client):
+    ship, recv = places(client)
+    body = {"mode": "FTL", "origin_id": ship[0]["id"], "dest_id": recv[0]["id"], "weight": 30000, "pallets": 20}
+    o = client.post("/api/orders", json=body).json()
+    q = client.get(f"/api/orders/{o['id']}/broker-quote").json()
+    assert q["carrier"] and 0.8 * o["revenue"] < q["buy"] < 1.1 * o["revenue"] and q["deliver"] > q["pickup"]
+    assert client.get(f"/api/orders/{o['id']}/broker-quote").json() == q  # the quote does not change between looks
+    b = client.post(f"/api/orders/{o['id']}/broker").json()
+    assert b["status"] == "brokered" and b["carrier"] == q["carrier"] and b["rate"]["broker"]["buy"] == q["buy"]
+    assert client.post(f"/api/orders/{o['id']}/broker").status_code == 400  # already handed over
+    for _ in range(40):  # the partner hauls it; no truck of ours is involved
+        got = client.get(f"/api/orders/{o['id']}").json()
+        if got["status"] in ("delivered", "invoiced"):
+            break
+        step(client, 360)
+    assert got["status"] in ("delivered", "invoiced") and got["cost"] == q["buy"] and got["delivered_at"]
+    trips = client.get("/api/trips?limit=1000").json()
+    assert not any(o["id"] in (s.get("order_ids") or []) for t in trips for s in t.get("stops", []))
+    fin = client.get("/api/analytics/finance").json()
+    assert fin["brokered"]["loads"] >= 1 and fin["cost"]["purchased"] >= q["buy"]
+
+
+def test_ltl_freight_cannot_be_brokered(client):
+    ship, recv = places(client)
+    o = client.post("/api/orders", json={"mode": "LTL", "origin_id": ship[0]["id"], "dest_id": recv[0]["id"], "weight": 1800, "pallets": 2})
+    assert o.status_code == 200, o.text
+    assert client.post(f"/api/orders/{o.json()['id']}/broker").status_code == 400

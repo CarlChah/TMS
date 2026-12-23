@@ -72,7 +72,7 @@ def order_dict(o: M.Order, terms: dict | None = None) -> dict:
         "accessorials": o.accessorials, "miles": round(o.miles, 1), "revenue": round(o.revenue, 2), "cost": round(o.cost, 2), "margin": round(o.revenue - o.cost, 2),
         "co2_kg": round(o.co2_kg, 1), "created_at": iso(o.created_at), "picked_up_at": iso(o.picked_up_at), "delivered_at": iso(o.delivered_at),
         "pickup_late_min": o.pickup_late_min, "delivery_late_min": o.delivery_late_min, "late_cause": o.late_cause, "detention_min": o.detention_min,
-        "notes": o.notes, "locked": o.locked, "rate": o.rate, "source": o.source,
+        "notes": o.notes, "locked": o.locked, "rate": o.rate, "source": o.source, "carrier": o.carrier,
         "origin_terminal": t[o.origin_terminal_id].code if o.origin_terminal_id in t else None,
         "dest_terminal": t[o.dest_terminal_id].code if o.dest_terminal_id in t else None,
         "at_terminal": t[o.at_terminal_id].code if o.at_terminal_id in t else None,
@@ -347,6 +347,35 @@ def cancel_order(oid: int, body: dict = Body(default={})):
         if o.status not in ("booked", "planned", "dispatched"):
             bad(f"{o.number} is {o.status}. Only orders not yet picked up can be cancelled.")
         _cancel_order(db, o, body.get("reason", "cancelled by the customer"), "dispatcher")
+        return order_dict(o, terms_by_id(db))
+
+
+@app.get("/api/orders/{oid}/broker-quote")
+def broker_quote(oid: int):
+    with LOCK, dbm.session_scope() as db:
+        o = db.get(M.Order, oid)
+        if o is None:
+            bad("Order not found.", 404)
+        if o.mode != "FTL":
+            bad("Only truckloads are brokered out. LTL freight moves through our own terminals.")
+        return planning.broker_quote(db, o)
+
+
+@app.post("/api/orders/{oid}/broker")
+def broker(oid: int):
+    with LOCK, dbm.session_scope() as db:
+        o = db.get(M.Order, oid)
+        if o is None:
+            bad("Order not found.", 404)
+        try:
+            if o.mode == "FTL" and o.status == "planned":
+                planning.unassign_order(db, o)
+            planning.broker_order(db, o)
+        except ValueError as e:
+            bad(str(e))
+        st = S.sim(db)
+        st.counters["ftl_dirty"] = True
+        S.touch(st, "counters")
         return order_dict(o, terms_by_id(db))
 
 

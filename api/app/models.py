@@ -157,6 +157,7 @@ class Order(Base):
     accessorials: Mapped[list] = mapped_column(JSON, default=list)
     miles: Mapped[float] = mapped_column(Float, default=0.0)
     # status: forecast (not yet called in) | booked | planned | dispatched | picked_up | in_transit | delivered | invoiced | cancelled | declined | expired (spot offer not taken)
+    #         | brokered (a partner carrier is hauling it for us)
     status: Mapped[str] = mapped_column(String(16), index=True, default="booked")
     stage: Mapped[str] = mapped_column(String(24), default="")  # LTL leg: at_origin_terminal, linehaul, at_dest_terminal, out_for_delivery ...
     origin_terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)
@@ -177,6 +178,7 @@ class Order(Base):
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
     # contract: a customer's tendered load. spot: an offer from the load board, free to leave.
     source: Mapped[str] = mapped_column(String(10), default="contract", index=True)
+    carrier: Mapped[str] = mapped_column(String(40), default="")  # partner carrier's name when the load was brokered out
 
     customer: Mapped[Customer] = relationship(lazy="joined")
     origin: Mapped[Location] = relationship(foreign_keys=[origin_id], lazy="joined")

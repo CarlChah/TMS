@@ -36,7 +36,7 @@ def overview(db: Session) -> dict:
     trips = db.scalars(select(M.Trip).where(M.Trip.status.in_(("in_progress", "completed")))).all()
     loaded = sum(t.loaded_mi for t in trips)
     empty = sum(t.empty_mi for t in trips)
-    cost = sum((t.cost or {}).get("total", 0.0) for t in trips if t.status == "completed")
+    cost = sum((t.cost or {}).get("total", 0.0) for t in trips if t.status == "completed") + sum(o.cost for o in done if o.carrier)
     c = S.costs(db)
     days = max(1 / 24, (now - st.start).total_seconds() / 86400.0)
     tractors = db.scalars(select(M.Tractor)).all()
@@ -63,6 +63,7 @@ def overview(db: Session) -> dict:
         "at_risk": sum(1 for t in trips if t.status == "in_progress" and t.risk != "ok"),
         "open_alerts": db.scalar(select(func.count()).select_from(M.Alert).where(M.Alert.status == "open")) or 0,
         "declined": by_status["declined"], "cancelled": by_status["cancelled"],
+        "brokered": sum(1 for o in orders if o.carrier and o.status not in ("cancelled",)),
         "revenue_per_mile": round(revenue / (loaded + empty), 2) if loaded + empty else 0.0,
     }
 
@@ -136,6 +137,7 @@ def service(db: Session) -> dict:
     worst = sorted((o for o in done if o.delivery_late_min > 1), key=lambda o: -o.delivery_late_min)[:15]
     declined = db.scalar(select(func.count()).select_from(M.Order).where(M.Order.status == "declined")) or 0
     return {
+        "brokered": sum(1 for o in done if o.carrier), "brokered_late": sum(1 for o in done if o.carrier and o.delivery_late_min > 1),
         "delivered": len(done), "picked_up": len(orders), "delivery_on_time_pct": _pct(len(done) - late, len(done)) if done else 100.0,
         "pickup_on_time_pct": _pct(len(orders) - pu_late, len(orders)) if orders else 100.0, "late": late, "declined": declined,
         "by_mode": agg(done, lambda o: o.mode), "by_customer": agg(done, lambda o: o.customer.name)[:20], "by_lane": agg(done, lane)[:20],
@@ -157,6 +159,10 @@ def finance(db: Session) -> dict:
     for t in trips:
         for k, v in (t.cost or {}).items():
             cost[k] += v
+    partner = [o for o in done if o.carrier]
+    if partner:
+        cost["purchased"] = sum(o.cost for o in partner)  # what partner carriers charged for brokered loads
+        cost["total"] += cost["purchased"]
     days = max(1 / 24, (st.now - st.start).total_seconds() / 86400.0)
     n_tr = db.scalar(select(func.count()).select_from(M.Tractor)) or 0
     overhead = c["overhead_per_truck_day"] * n_tr * days
@@ -200,8 +206,9 @@ def finance(db: Session) -> dict:
         "revenue": round(revenue, 2), "cost": {k: round(v, 2) for k, v in cost.items()}, "overhead": round(overhead, 2),
         "margin": round(revenue - cost["total"] - overhead, 2), "margin_pct": _pct(revenue - cost["total"] - overhead, revenue),
         "operating_ratio": _pct(cost["total"] + overhead, revenue), "loaded_mi": round(loaded), "empty_mi": round(empty),
-        "revenue_per_mile": round(revenue / (loaded + empty), 2) if loaded + empty else 0.0,
-        "cost_per_mile": round((cost["total"] + overhead) / (loaded + empty), 2) if loaded + empty else 0.0,
+        # per-mile figures are for our own trucks: brokered loads add revenue and cost but none of our miles
+        "revenue_per_mile": round((revenue - sum(o.revenue for o in partner)) / (loaded + empty), 2) if loaded + empty else 0.0,
+        "cost_per_mile": round((cost["total"] - cost.get("purchased", 0.0) + overhead) / (loaded + empty), 2) if loaded + empty else 0.0,
         "gallons": round(gallons), "co2_t": round(co2 / 1000.0, 2), "co2_kg_per_load": round(co2 / len(done), 1) if done else 0.0,
         "co2_g_per_ton_mile": round(1000.0 * co2 / tonmi, 1) if tonmi else 0.0, "mpg": round((loaded + empty) / gallons, 2) if gallons else 0.0,
         "by_mode": agg(lambda o: o.mode), "by_customer": agg(lambda o: o.customer.name)[:20], "by_lane": agg(lane)[:20],
@@ -213,6 +220,9 @@ def finance(db: Session) -> dict:
         "driver_pay": {"settlements": settle[0] or 0, "total": round(settle[1] or 0.0, 2), "miles": round(settle[2] or 0.0)},
         "lost": {"declined": db.scalar(select(func.count()).select_from(M.Order).where(M.Order.status == "declined")) or 0,
                  "declined_revenue": round(db.scalar(select(func.sum(M.Order.revenue)).where(M.Order.status == "declined")) or 0.0)},
+        "brokered": {"loads": len(partner), "revenue": round(sum(o.revenue for o in partner), 2), "cost": round(sum(o.cost for o in partner), 2),
+                     "margin": round(sum(o.revenue - o.cost for o in partner), 2),
+                     "in_hand": db.scalar(select(func.count()).select_from(M.Order).where(M.Order.status == "brokered")) or 0},
     }
 
 

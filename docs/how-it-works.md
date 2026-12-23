@@ -20,6 +20,11 @@ lever on a truckload carrier's profit, and it is what the planner's chaining mod
 When no contract customer has a load near the truck, carriers look at a **load board**: a marketplace
 of one-off **spot** loads at the going rate of the day. Spot freight pays less, but it beats empty miles.
 
+When every truck is busy, a contract load is not simply lost. Two hours before its pickup window closes it is offered to a
+**partner carrier**. The partner quotes a price that follows the market: usually a little under what the customer pays,
+sometimes over it. If the price is no more than 6% above the customer's rate, the load is **brokered**: the partner hauls
+it, we invoice the customer, and the difference is the brokerage margin. Otherwise the load is turned down.
+
 ## The rules
 
 **Hours of service.** US drivers may drive 11 hours inside a 14-hour working day, must take a

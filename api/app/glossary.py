@@ -15,6 +15,7 @@ GLOSSARY = {
     "Lane": "A regular origin and destination pair, such as Boston to Chicago.",
     "Headhaul": "The outbound trip that pays well.",
     "Backhaul": "A paying load found for the trip home, so the truck does not return empty.",
+    "Brokering a load": "Handing a load you sold to a partner carrier to haul. You keep the customer and send the invoice; the partner supplies the truck and bills you. Asset carriers do it when every truck of their own is busy, so the customer is still served. The gap between what the customer pays and what the partner charges is the brokerage margin, and it can be negative.",
     "Spot market": "One-off loads posted on a load board at the going rate of the day, as opposed to contract freight a regular customer tenders at an agreed rate. Carriers use it to fill trucks that would otherwise run empty.",
     "Load board": "An online marketplace where shippers and brokers post loads and carriers look for freight near their empty trucks.",
     "Deadhead": "Miles driven empty, earning nothing.",
