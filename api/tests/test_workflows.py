@@ -222,3 +222,13 @@ def test_speed_policy_trades_fuel_for_time(client):
     assert client.patch("/api/sim/settings", json={"speed_policy": "warp"}).status_code == 400
     assert client.patch("/api/sim/settings", json={"speed_policy": "eco"}).json()["settings"]["speed_policy"] == "eco"
     step(client, 600)  # the live engine keeps running under the new policy
+
+
+@pytest.mark.parametrize("method,url,body", [
+    ("post", "/api/sim/step", {"minutes": "x"}),
+    ("post", "/api/orders/1/assign", {"tractor_id": "zz"}),
+    ("post", "/api/planning/ftl/frontier", {"overrides": {"max_chain": "x"}}),
+])
+def test_wrongly_typed_values_get_a_400_not_a_crash(client, method, url, body):
+    r = getattr(client, method)(url, json=body)
+    assert r.status_code == 400 and "detail" in r.json(), r.text

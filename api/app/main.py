@@ -52,6 +52,14 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_meth
 get_db = dbm.get_db
 
 
+@app.exception_handler(ValueError)
+@app.exception_handler(TypeError)
+async def bad_value(_request, exc):
+    """A value of the wrong kind in a request (text where a number belongs) is the caller's mistake, not a crash."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=400, content={"detail": f"A value in the request has the wrong type or format: {exc}"[:300]})
+
+
 def bad(msg: str, code: int = 400):
     raise HTTPException(code, msg)
 
