@@ -175,6 +175,12 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
             add_unit(home, "daycab", "city")
         for _ in range(l):
             add_unit(home, "daycab", "linehaul")
+    # The demo opens mid-week in spirit: some long-haul trucks are already out in the markets.
+    away = ["CHI", "CHI", "CHI", "ATL", "ATL", "CLT", "CLT", "CMH", "CMH", "DAL", "DAL", "JAX"]
+    otr = [t for t in tractors if t["role"] == "otr"]
+    rng.shuffle(otr)
+    for t, where in zip(otr, away):
+        t["start_at"] = where
     for home in ["BOS"] * 4 + ["EWR"] * 2 + ["HFD", "ALB", "HAR", "PWM"]:
         drivers.append(dict(code=f"D{len(drivers) + 1:03d}", name=new_name(), kind="otr" if len(drivers) % 2 else "city", home=home, pay_type="mile",
                             pay_rate=0.62, endorsements="", tractor=None, spare=True, cycle_used=0))

@@ -100,6 +100,10 @@ def load_dataset(db: Session, ds: dict) -> M.Company:
                                         year=t.get("year", 2023), home_terminal_id=home.id, terminal_id=home.id, mpg_factor=t.get("mpg_factor", 1.0),
                                         lon=home.lon, lat=home.lat, odometer=t.get("odometer", 0.0),
                                         next_pm_miles=t.get("odometer", 0.0) + t.get("pm_in", 20000))
+        at = terms.get(t.get("start_at") or "")
+        if at is not None:
+            tr = tractors[t["unit"]]
+            tr.lon, tr.lat, tr.terminal_id = at.lon, at.lat, at.id
         db.add(tractors[t["unit"]])
     db.flush()
     for d in ds["drivers"]:
@@ -113,9 +117,22 @@ def load_dataset(db: Session, ds: dict) -> M.Company:
         db.flush()
         if tr:
             tr.driver_id = drv.id
+            if tr.terminal_id != tr.home_terminal_id:
+                drv.left_home = start - timedelta(days=2)
+                drv.off_since = start - timedelta(hours=10)
     for t in ds.get("trailers", []):
         db.add(M.Trailer(company_id=cid, unit=t["unit"], kind=t["kind"], terminal_id=terms[t["terminal"]].id,
                          cap_weight=t.get("cap_weight", 44000), cap_pallets=t.get("cap_pallets", 26), year=t.get("year", 2021)))
+    db.flush()
+    # Hook a trailer to every tractor. Every fourth long-haul tractor pulls a refrigerated one.
+    pool = {"reefer": [], "dryvan": []}
+    for tl in db.query(M.Trailer).filter(M.Trailer.company_id == cid).order_by(M.Trailer.id):
+        pool.setdefault(tl.kind, []).append(tl)
+    for i, tr in enumerate(tractors.values()):
+        want = "reefer" if tr.role == "otr" and i % 4 == 0 and pool["reefer"] else "dryvan"
+        if pool[want]:
+            tl = pool[want].pop(0)
+            tr.trailer_id, tl.status, tl.terminal_id = tl.id, "in_use", tr.home_terminal_id
     n = 0
     for o in ds["orders"]:
         n += 1

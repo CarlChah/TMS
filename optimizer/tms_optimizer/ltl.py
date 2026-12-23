@@ -246,18 +246,20 @@ def solve_pnd(stops: list[PndStop], dist: list[list[float]], params: PndParams |
     def minutes(i: int, j: int) -> int:
         return int(round(dist[i][j] / P.mph * 60.0 + (stops[i - 1].service if i > 0 else 0.0)))
 
-    def cost_cb(fi: int, ti: int) -> int:
-        i, j = mgr.IndexToNode(fi), mgr.IndexToNode(ti)
+    def arc_cost(i: int, j: int) -> int:
         mi = dist[i][j]
         if P.goal == "emissions":
             return int(round(mi / P.mpg * P.co2_per_gallon * 100))
         return int(round((mi * P.cost_per_mile + minutes(i, j) / 60.0 * P.cost_per_hour) * 100))
 
-    cost_idx = routing.RegisterTransitCallback(cost_cb)
+    N = n + 1
+    time_m = [[minutes(i, j) for j in range(N)] for i in range(N)]
+    cost_m = [[arc_cost(i, j) for j in range(N)] for i in range(N)]
+    cost_idx = routing.RegisterTransitMatrix(cost_m)
     routing.SetArcCostEvaluatorOfAllVehicles(cost_idx)
     routing.SetFixedCostOfAllVehicles(int((P.vehicle_fixed if P.goal != "emissions" else 5.0) * 100))
 
-    time_idx = routing.RegisterTransitCallback(lambda fi, ti: minutes(mgr.IndexToNode(fi), mgr.IndexToNode(ti)))
+    time_idx = routing.RegisterTransitMatrix(time_m)
     routing.AddDimension(time_idx, 240, int(P.end + 240), False, "Time")
     tdim = routing.GetDimensionOrDie("Time")
     late_coef = {"profit": 150, "emissions": 20, "service": 2000}[P.goal]
