@@ -25,6 +25,7 @@ DEFAULT_SETTINGS = {
     "ftl_max_chain": 4,
     "replan_hours": 4,
     "ltl_goal": "profit",
+    "speed_policy": "standard",  # eco | standard | fast: cruising speed, trading fuel and CO2 against time
 }
 
 COST_DEFAULTS = {

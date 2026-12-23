@@ -98,6 +98,7 @@ The database is the single source of truth and the simulation advances it in fiv
 - **Spot market**: a simulated load board posts one-off loads, mostly out of the markets where trucks end up. The planner takes one only when it beats driving home empty.
 - **Partner carriers**: when no truck of ours can reach a contract load in time, it is handed to a partner carrier at a quoted price. We keep the customer and the invoice, the screens show the margin kept or lost, and a load is only turned down when the partner price is too far above what the customer pays. A dispatcher can also hand a load over by hand from the order panel.
 - **Real driver hours**: 11 hours driving, 14-hour day, 30-minute break, 10 hours rest, and 70 hours on duty counted over a rolling eight days from a daily log.
+- **Speed policy**: tell the fleet to cruise eco, standard or fast. Slower trucks burn about 7% less fuel and CO2 per mile but spend more driver hours, so the emissions goal has a real lever to pull.
 
 ## Layout
 

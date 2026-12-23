@@ -22,8 +22,8 @@ def dist(a, b) -> float:
     return graph().miles(a[0], a[1], b[0], b[1])
 
 
-def cost_params(db: Session) -> CostParams:
-    c = S.costs(db)
+def cost_params(db: Session, speed_policy: str | None = None) -> CostParams:
+    c = S.costs(db, speed_policy)
     keys = CostParams.__dataclass_fields__.keys()
     return CostParams(**{k: c[k] for k in keys if k in c})
 
@@ -100,11 +100,11 @@ def project_trip(trip: M.Trip, clock: HosClock, now: datetime, mph: float) -> tu
 # ---------------------------------------------------------------------------
 # FTL
 # ---------------------------------------------------------------------------
-def build_ftl(db: Session, horizon_hours: float | None = None, include_planned: bool = True) -> dict:
+def build_ftl(db: Session, horizon_hours: float | None = None, include_planned: bool = True, speed_policy: str | None = None) -> dict:
     """Trucks and loads for the full-truckload planner, as of now."""
     now = S.now(db)
     horizon = float(horizon_hours or S.setting(db, "ftl_horizon_hours"))
-    cp = cost_params(db)
+    cp = cost_params(db, speed_policy)
     terms = {t.id: t for t in db.scalars(select(M.Terminal))}
     drivers = {d.id: d for d in db.scalars(select(M.Driver))}
     trailers = {t.id: t for t in db.scalars(select(M.Trailer))}
@@ -170,7 +170,10 @@ def ftl_settings(db: Session, overrides: dict | None = None) -> Settings:
 def run_ftl(db: Session, objective: dict | None = None, overrides: dict | None = None, name: str | None = None,
             actor: str = "dispatcher", with_baseline: bool = True, save: bool = True) -> M.Plan:
     """Solve the FTL plan and keep it as a scenario."""
-    prob = build_ftl(db, (overrides or {}).get("horizon_hours"))
+    policy = (overrides or {}).get("speed_policy")
+    if policy is not None and policy not in S.SPEED_POLICY:
+        raise ValueError("Speed policy is eco, standard or fast.")
+    prob = build_ftl(db, (overrides or {}).get("horizon_hours"), speed_policy=policy)
     spec = ObjectiveSpec.from_dict(objective or S.setting(db, "objective"))
     settings = ftl_settings(db, overrides)
     sol = solve_ftl(prob["trucks"], prob["loads"], dist, spec, prob["cost"], settings)
@@ -179,7 +182,8 @@ def run_ftl(db: Session, objective: dict | None = None, overrides: dict | None =
     sol["t0"] = prob["now"].isoformat()
     label = name or f"{spec.primary.replace('_', ' ').title()} plan, {prob['now']:%a %H:%M}"
     plan = M.Plan(name=label, kind="ftl", created=prob["now"], objective=spec.as_dict(),
-                  settings={"max_chain": settings.max_chain, "horizon_hours": (overrides or {}).get("horizon_hours") or S.setting(db, "ftl_horizon_hours")},
+                  settings={"max_chain": settings.max_chain, "horizon_hours": (overrides or {}).get("horizon_hours") or S.setting(db, "ftl_horizon_hours"),
+                            "speed_policy": policy or S.sim(db).settings.get("speed_policy", "standard")},
                   kpis=sol.get("kpis", {}), baseline=base, solution=sol, status="draft", actor=actor)
     if save:
         db.add(plan)
@@ -188,7 +192,7 @@ def run_ftl(db: Session, objective: dict | None = None, overrides: dict | None =
 
 
 def run_frontier(db: Session, against: str = "emissions", overrides: dict | None = None) -> list[dict]:
-    prob = build_ftl(db, (overrides or {}).get("horizon_hours"))
+    prob = build_ftl(db, (overrides or {}).get("horizon_hours"), speed_policy=(overrides or {}).get("speed_policy"))
     s = ftl_settings(db, overrides)
     s.time_limit = 8.0
     return frontier(prob["trucks"], prob["loads"], dist, against, prob["cost"], s)

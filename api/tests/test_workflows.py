@@ -209,3 +209,16 @@ def test_a_dispatcher_can_run_the_day_by_hand_with_autopilot_off(client):
     assert any(t["status"] == "completed" and t["kind"] == "pnd" for t in trips)
     line = client.post("/api/planning/ltl/linehaul/run", json={"commit": True})
     assert line.status_code in (200, 400), line.text
+
+
+def test_speed_policy_trades_fuel_for_time(client):
+    step(client, 240)
+    run = lambda policy: client.post("/api/planning/ftl/run", json={"objective": {"mode": "single", "primary": "profit"}, "overrides": {"speed_policy": policy}}).json()
+    eco, fast = run("eco"), run("fast")
+    per_mile = lambda p: p["kpis"]["co2_kg"] / max(1.0, p["kpis"]["loaded_mi"] + p["kpis"]["empty_mi"])
+    assert per_mile(eco) < per_mile(fast) * 0.92  # slower trucks burn less per mile
+    assert eco["settings"]["speed_policy"] == "eco" and fast["settings"]["speed_policy"] == "fast"
+    assert client.post("/api/planning/ftl/run", json={"overrides": {"speed_policy": "warp"}}).status_code == 400
+    assert client.patch("/api/sim/settings", json={"speed_policy": "warp"}).status_code == 400
+    assert client.patch("/api/sim/settings", json={"speed_policy": "eco"}).json()["settings"]["speed_policy"] == "eco"
+    step(client, 600)  # the live engine keeps running under the new policy

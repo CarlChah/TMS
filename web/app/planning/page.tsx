@@ -57,6 +57,7 @@ export default function Planning() {
   const [obj, setObj] = useState<any>({ mode: "single", primary: "profit", carbon_price: 100, late_cost: 75, empty_cost: 0, home_cost: 0, limits: {}, risk: "expected", cvar_alpha: 0.8, allow_decline: null });
   const [chain, setChain] = useState(4);
   const [horizon, setHorizon] = useState(60);
+  const [speed, setSpeed] = useState("standard");
   const [plan, setPlan] = useState<any>(null);
   const [busy, setBusy] = useState("");
   const [sel, setSel] = useState<string | null>(null);
@@ -73,7 +74,7 @@ export default function Planning() {
     if (sim?.settings?.objective && !plan) setObj((o: any) => ({ ...o, ...sim.settings.objective, carbon_price: sim.settings.objective.carbon_price || o.carbon_price }));
   }, [sim?.settings?.objective?.primary]); // eslint-disable-line
 
-  const body = () => ({ objective: { ...obj, limits: obj.mode === "constrained" ? obj.limits : {} }, overrides: { max_chain: chain, horizon_hours: horizon } });
+  const body = () => ({ objective: { ...obj, limits: obj.mode === "constrained" ? obj.limits : {} }, overrides: { max_chain: chain, horizon_hours: horizon, speed_policy: speed } });
   const solve = async () => {
     setBusy("solve");
     try {
@@ -201,6 +202,13 @@ export default function Planning() {
               <div className="tiny muted" style={{ marginTop: 4 }}>
                 {obj.risk === "expected" ? "Plan for the average of the traffic scenarios." : obj.risk === "worst" ? "Plan for the slowest scenario (robust min-max)." : `Plan for the average of the worst ${Math.round((1 - obj.cvar_alpha) * 100)}% of scenarios (CVaR).`}
               </div>
+              <div className="eyebrow" style={{ margin: "14px 0 6px" }}><Term t="Speed policy">Cruising speed</Term></div>
+              <div className="seg">
+                {[["eco", "Eco"], ["standard", "Standard"], ["fast", "Fast"]].map(([v, l]) => <button key={v} className={speed === v ? "on" : ""} onClick={() => setSpeed(v)}>{l}</button>)}
+              </div>
+              <div className="tiny muted" style={{ marginTop: 4 }}>
+                {speed === "eco" ? "3 mph slower: about 7% less fuel and CO2, longer trips." : speed === "fast" ? "3 mph faster: about 7% more fuel and CO2, more loads fit in the driver's hours." : "The fleet's normal cruising speed."}
+              </div>
               <div className="eyebrow" style={{ margin: "14px 0 6px" }}>Model</div>
               <label className="field"><span>Loads chained per truck <b className="mono" style={{ float: "right" }}>{chain}</b></span>
                 <input type="range" min={1} max={5} value={chain} onChange={(e) => setChain(+e.target.value)} />
@@ -214,7 +222,7 @@ export default function Planning() {
               <div className="small muted" style={{ marginBottom: 10 }}>{problem.data ? `${problem.data.trucks.length} trucks, ${problem.data.loads.filter((l: any) => !l.spot).length} contract loads and ${problem.data.loads.filter((l: any) => l.spot).length} spot offers in this window.` : ""}</div>
               <div className="row wrap">
                 <button className="btn primary" onClick={solve} disabled={!!busy}>{busy === "solve" ? "Solving…" : "Solve"}</button>
-                <button className="btn" disabled={!!busy} title="The live engine re-plans with this goal every few hours" onClick={() => setSetting({ objective: body().objective, ftl_max_chain: chain, ftl_horizon_hours: horizon }).then(() => toast("The live engine now plans with this goal."))}>Use as standing goal</button>
+                <button className="btn" disabled={!!busy} title="The live engine re-plans with this goal every few hours" onClick={() => setSetting({ objective: body().objective, ftl_max_chain: chain, ftl_horizon_hours: horizon, speed_policy: speed }).then(() => toast("The live engine now plans with this goal."))}>Use as standing goal</button>
               </div>
             </div>
           </div>

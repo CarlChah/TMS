@@ -33,9 +33,20 @@ def company(db: Session) -> M.Company:
     return db.scalars(select(M.Company).limit(1)).first()
 
 
-def costs(db: Session) -> dict:
+# Cruising speed policy: (change in average mph, fuel economy multiplier). Air drag grows with the
+# square of speed, so a few mph cost or save roughly 7% of the fuel.
+SPEED_POLICY = {"eco": (-3.0, 1.07), "standard": (0.0, 1.0), "fast": (3.0, 0.93)}
+
+
+def costs(db: Session, speed_policy: str | None = None) -> dict:
     c = dict(COST_DEFAULTS)
     c.update((company(db).settings or {}).get("costs") or {})
+    policy = speed_policy or (sim(db).settings or {}).get("speed_policy", "standard")
+    dmph, mpg = SPEED_POLICY.get(policy, SPEED_POLICY["standard"])
+    c["mph"] += dmph
+    c["mpg_full"] = round(c["mpg_full"] * mpg, 3)
+    c["mpg_empty"] = round(c["mpg_empty"] * mpg, 3)
+    c["speed_policy"] = policy if policy in SPEED_POLICY else "standard"
     return c
 
 

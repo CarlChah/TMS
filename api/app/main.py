@@ -195,6 +195,8 @@ def sim_settings(body: dict = Body(...)):
         for k, v in body.items():
             if k not in allowed:
                 bad(f"Unknown setting {k}.")
+            if k == "speed_policy" and v not in S.SPEED_POLICY:
+                bad("Speed policy is eco, standard or fast.")
             if k == "objective":
                 from tms_optimizer import ObjectiveSpec
                 try:
