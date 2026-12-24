@@ -48,7 +48,7 @@ API = os.environ.get("TMS_NWS_URL", "https://api.weather.gov")
 # The service asks every client to say what it is. This names the software only, never a person.
 USER_AGENT = os.environ.get("TMS_NWS_USER_AGENT", "tms-weather-signals/1.0 (open-source transportation management demo)")
 REFRESH_SECONDS = float(os.environ.get("TMS_NWS_REFRESH_S", "300"))
-ZONE_BUDGET = int(os.environ.get("TMS_NWS_ZONE_BUDGET", "400"))  # zone outlines fetched per refresh, at most
+ZONE_BUDGET = int(os.environ.get("TMS_NWS_ZONE_BUDGET", "800"))  # zone outlines fetched per refresh, at most
 # States the network can reach: the lower 48 east of the Rockies.
 STATES = [s for s in os.environ.get(
     "TMS_NWS_STATES",
@@ -79,7 +79,7 @@ EFFECTS: dict[str, float] = {
     "Blowing Dust Advisory": 0.85,
     "Wind Advisory": 0.92,
 }
-SIMPLIFY_DEG = 0.012  # about a mile: plenty for deciding whether a truck is inside
+SIMPLIFY_DEG = 0.025  # about two miles: plenty for deciding whether a truck is inside, and light on the map
 
 
 # ----------------------------------------------------------------------------- geometry

@@ -751,14 +751,14 @@ def signals(db: Session = Depends(get_db), active: bool = True, limit: int = 100
 
 
 @app.get("/api/weather")
-def real_weather(db: Session = Depends(get_db)):
+def real_weather(db: Session = Depends(get_db), outlines: bool = True):
     """Real weather: whether it is on, what the weather service last said, and the outlines for the map."""
     st = S.sim(db)
     rows = db.scalars(select(M.Signal).where(M.Signal.source == weather.SOURCE, M.Signal.active.is_(True), M.Signal.start <= st.now, M.Signal.end > st.now)).all()
     return {"enabled": bool(st.settings.get("real_weather", False)), "applied": len(rows), **weather.feed.status(),
             "source": "National Weather Service, api.weather.gov", "refresh_seconds": weather.REFRESH_SECONDS,
             "clock": "A real alert starts on this run's clock when it is picked up and lasts as long as it has left in the real world.",
-            "effects": [{"event": k, "factor": v} for k, v in weather.EFFECTS.items()], "outlines": weather.geojson(rows)}
+            "effects": [{"event": k, "factor": v} for k, v in weather.EFFECTS.items()], "outlines": weather.geojson(rows) if outlines else None}
 
 
 @app.post("/api/weather/refresh")

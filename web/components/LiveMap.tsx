@@ -122,8 +122,8 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
       m.addLayer({ id: "area-fill", type: "fill", source: "areas", paint: { "fill-color": ["match", ["get", "kind"], "weather", "#c4c3bf", "traffic", "#fab219", "#f29a9a"], "fill-opacity": ["match", ["get", "kind"], "weather", 0.1, 0.09] } });
       m.addLayer({ id: "area-line", type: "line", source: "areas", paint: { "line-color": ["match", ["get", "kind"], "weather", "#c4c3bf", "traffic", "#fab219", "#f29a9a"], "line-opacity": 0.5, "line-width": 1, "line-dasharray": [3, 3] } });
       // real alerts keep their true outline and a solid edge; simulated areas are dashed circles
-      m.addLayer({ id: "real-fill", type: "fill", source: "real", paint: { "fill-color": "#4b92f1", "fill-opacity": ["interpolate", ["linear"], ["get", "factor"], 0.35, 0.26, 0.95, 0.08] } });
-      m.addLayer({ id: "real-line", type: "line", source: "real", paint: { "line-color": "#4b92f1", "line-opacity": 0.75, "line-width": 1.2 } });
+      m.addLayer({ id: "real-fill", type: "fill", source: "real", paint: { "fill-color": "#4b92f1", "fill-opacity": ["interpolate", ["linear"], ["get", "factor"], 0.35, 0.34, 0.95, 0.12] } });
+      m.addLayer({ id: "real-line", type: "line", source: "real", paint: { "line-color": "#4b92f1", "line-opacity": 0.4, "line-width": 0.7 } });
       m.addLayer({ id: "roads-slow", type: "line", source: "roads", filter: ["in", ["get", "id"], ["literal", []]], layout: { "line-cap": "round" }, paint: { "line-color": "#fab219", "line-width": 4, "line-opacity": 0.85 } });
       m.addLayer({ id: "roads-closed", type: "line", source: "roads", filter: ["in", ["get", "id"], ["literal", []]], layout: { "line-cap": "round" }, paint: { "line-color": "#f29a9a", "line-width": 4.5, "line-dasharray": [1, 1.4] } });
       m.addLayer({ id: "overlays", type: "line", source: "overlays", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "width"], "line-opacity": 0.85 } });

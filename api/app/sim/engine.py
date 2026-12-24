@@ -116,7 +116,7 @@ class Engine:
         for s in active:
             if s.end <= t1:
                 s.active = False
-                if s.kind in ("closure", "weather", "accident"):
+                if s.kind in ("closure", "weather", "accident") and s.source != weather.SOURCE:
                     S.log(db, "signal_cleared", f"Cleared: {s.label}.", "signal", s.id, "signal", ts=t1)
             else:
                 live.append(s)
@@ -139,6 +139,16 @@ class Engine:
         if not new:
             return
         db.flush()
+        if len(new) > 3:  # a whole day's weather arriving at once is one line in the feed, not ninety
+            kinds: dict[str, int] = {}
+            for s in new:
+                ev = (s.data or {}).get("event") or "alert"
+                kinds[ev] = kinds.get(ev, 0) + 1
+            top = sorted(kinds.items(), key=lambda kv: -kv[1])
+            said = ", ".join(f"{n} x {ev}" for ev, n in top[:4]) + (f" and {len(top) - 4} other kinds" if len(top) > 4 else "")
+            S.log(db, "signal", f"Real weather: {len(new)} alerts from the National Weather Service now apply to this run ({said}).", actor="National Weather Service",
+                  ts=t1, data={"kind": "weather", "source": weather.SOURCE, "count": len(new)})
+            return
         for s in new:
             when = f"from {s.start:%a %H:%M} " if s.start > t1 else ""
             S.log(db, "signal", f"Real weather alert: {s.label}. On this run's clock it applies {when}until {s.end:%a %H:%M}.", "signal", s.id,

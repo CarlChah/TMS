@@ -14,18 +14,29 @@ function realT(iso?: string | null): string {
   return d && !isNaN(+d) ? d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
 }
 
+function hash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return String(h >>> 0);
+}
+
 export default function ControlTower() {
   const { trucks, signals, events, sim, meta, toast, refresh, setSetting } = useLive();
   const { data: k, error } = useApi<any>("/api/analytics/overview", 4000);
   const { data: alerts, reload: reloadAlerts } = useApi<any[]>("/api/alerts?status=open", 4000);
   const realOn = !!sim?.settings?.real_weather;
-  const { data: wx, reload: reloadWx } = useApi<any>(realOn ? "/api/weather" : null, 10000);
+  const { data: wx, reload: reloadWx } = useApi<any>(realOn ? "/api/weather?outlines=false" : null, 10000);
+  // the outlines are large, so they are fetched again only when the set of real alerts changes
+  const realIds = signals.filter((s) => s.source === "nws").map((s) => s.id).join(".");
+  const { data: wxShapes } = useApi<any>(realOn && realIds ? `/api/weather?outlines=true&n=${wx?.outlines_loading || 0}&k=${hash(realIds)}` : null);
   const detail = useDetail();
   const [selTruck, setSelTruck] = useState<number | null>(null);
   const [showRush, setShowRush] = useState(false);
   const tripId = trucks.find((t) => t.id === selTruck)?.trip_id ?? null;
   const { data: trip } = useApi<any>(tripId ? `/api/trips/${tripId}` : null, 6000);
-  const shown = useMemo(() => signals.filter((s) => showRush || !s.label.includes("rush hour")), [signals, showRush]);
+  const shown = useMemo(() => signals.filter((s) => showRush || !s.label.includes("rush hour"))
+    // simulated and injected first, then real alerts with the hardest slowdowns on top
+    .sort((a, b) => Number(a.source === "nws") - Number(b.source === "nws") || (a.source === "nws" ? a.factor - b.factor : 0)), [signals, showRush]);
   const inject = async (name: string) => {
     try {
       const r = await api("/api/signals/scenario", { body: { name } });
@@ -66,7 +77,7 @@ export default function ControlTower() {
       )}
       <div className="grid split">
         <div className="grid">
-          <LiveMap trucks={trucks} signals={shown} realWeather={realOn ? wx?.outlines : undefined} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
+          <LiveMap trucks={trucks} signals={shown} realWeather={realOn ? wxShapes?.outlines : undefined} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
             route={selTruck && trip?.route?.length ? trip.route : undefined} height="min(64vh, 640px)" tickMs={tickMs} />
           {selTruck != null && (() => {
             const t = trucks.find((x) => x.id === selTruck);
