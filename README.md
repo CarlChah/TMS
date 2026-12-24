@@ -71,6 +71,9 @@ The **Your data** screen runs the TMS on a company's own data instead of the sam
    already filled in, so it loads as it is.
 2. Replace the example rows. Five sheets are needed: `terminals`, `customers`, `locations`, `tractors` and `orders`.
    Give a city and state and the TMS finds the place on the map; leave `drivers` and `trailers` out and each tractor gets one of each.
+   The optional `rules` sheet holds the company's business rules: its prices and surcharges, what fuel, drivers and trucks cost,
+   how it plans (goal, carbon price, speed, partner carriers, autopilot) and what it promises customers. There are 45, each one
+   changes how the TMS behaves, and any left out stay at the standard value.
 3. Drop the file on the screen. Every problem is listed with its sheet, Excel row and column, in plain words, and nothing is
    saved until the file is clean.
 4. Load it. Every screen now shows that company: the map frames its network, the planner works its fleet, and prices come

@@ -8,7 +8,7 @@ from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import carrier, config, seed, workbook
+from . import carrier, config, rules, seed, workbook
 from . import models as M
 from . import services as S
 from .db import get_db
@@ -49,6 +49,12 @@ def data_state(db: Session = Depends(get_db)):
 def data_format():
     """Every sheet and column the workbook can have."""
     return workbook.spec()
+
+
+@router.get("/rules")
+def data_rules():
+    """Every business rule the rules sheet can set, with its standard value."""
+    return rules.spec()
 
 
 @router.get("/template.xlsx")
