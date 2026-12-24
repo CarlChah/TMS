@@ -7,6 +7,11 @@ export const TOKEN_KEY = "tms_token";
 export const getKey = () => (typeof window === "undefined" ? "" : window.localStorage.getItem(TOKEN_KEY) || "");
 export const setKey = (k: string) => (k ? window.localStorage.setItem(TOKEN_KEY, k) : window.localStorage.removeItem(TOKEN_KEY));
 
+/** Carrier staff work on one customer's behalf at a time; which one is remembered per browser tab. */
+const AS_KEY = "tms_portal_as";
+export const getAs = () => { try { return typeof window === "undefined" ? "" : window.sessionStorage.getItem(AS_KEY) || ""; } catch { return ""; } };
+export const setAs = (id: string) => { try { id ? window.sessionStorage.setItem(AS_KEY, id) : window.sessionStorage.removeItem(AS_KEY); } catch {} };
+
 export class Denied extends Error {}
 
 /** Call the customer API with this browser's key. */
@@ -15,6 +20,8 @@ export async function papi<T = any>(path: string, opts?: { method?: string; body
   const key = getKey();
   if (key) headers.Authorization = "Bearer " + key;
   if (opts?.body !== undefined) headers["Content-Type"] = "application/json";
+  const as = getAs();
+  if (as && path.startsWith("/api/portal/")) path += (path.includes("?") ? "&" : "?") + "customer_id=" + encodeURIComponent(as);
   let res: Response;
   try {
     res = await fetch(apiBase() + path, { method: opts?.method || (opts?.body !== undefined ? "POST" : "GET"), headers, body: opts?.body !== undefined ? JSON.stringify(opts.body) : undefined, cache: "no-store" });

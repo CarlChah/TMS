@@ -295,3 +295,9 @@ input[type=email]{height:36px;padding:0 10px;border:1px solid var(--line2);borde
 .btn.on{background:rgba(75,146,241,.16);border-color:rgba(75,146,241,.6);color:#cfe1fb}
 [data-paperwork] td,[data-shipment-documents] td{vertical-align:top}
 .pillsel{height:30px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--ink2);font:500 13px/1 var(--body);padding:0 10px;width:auto;max-width:190px;cursor:pointer}
+
+.pstaff{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px var(--pad);background:rgba(75,146,241,.1);border-bottom:1px solid rgba(75,146,241,.35)}
+.field.miss>span{color:var(--bad2)}
+.field.miss input,.field.miss select{border-color:rgba(242,154,154,.7)}
+.pnew{grid-column:1/-1;display:grid;gap:10px 14px;grid-template-columns:140px minmax(0,1fr) minmax(0,1fr);padding:12px;border:1px dashed var(--line2);border-radius:10px}
+@media(max-width:760px){.pnew{grid-template-columns:minmax(0,1fr)}}

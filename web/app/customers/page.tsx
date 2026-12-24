@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { Loading } from "@/components/ui";
 import { api, fmtT, money, useApi } from "@/lib/api";
@@ -17,8 +18,7 @@ export default function Customers() {
       const r = await api("/api/portal-admin/links", { body: { customer_id: c.id, label: open ? "Opened by staff" : "Portal link" } });
       const url = window.location.origin + r.path;
       setMade({ customer: c.name, url });
-      if (open) window.open(url, "_blank");
-      else await copyText(url);
+      await copyText(url);
       reload();
       reloadLinks();
     } catch (e: any) { toast(e.message, true); }
@@ -55,7 +55,7 @@ export default function Customers() {
                   <tr key={c.id}>
                     <td>{c.name} {c.priority > 1 && <span className="chip">{["", "", "Preferred", "Key account"][c.priority]}</span>}</td><td className="muted">{c.industry}</td>
                     <td className="num">{c.active}</td><td className="num">{c.delivered}</td><td className="num">{c.quotes}</td><td className="num">{c.links}</td>
-                    <td className="right nowrap"><button className="btn sm" onClick={() => make(c, true)} title="See exactly what this customer sees, in a new tab">Open portal</button> <button className="btn sm" onClick={() => make(c, false)}>Copy link</button></td>
+                    <td className="right nowrap"><Link href={`/portal/quote?as=${c.id}`} className="btn sm primary" style={{ textDecoration: "none" }} title="Price a job for this customer and book it for them">Price a job</Link> <Link href={`/portal?as=${c.id}`} className="btn sm" style={{ textDecoration: "none" }} title="See what this customer sees. You stay signed in as staff.">Open portal</Link> <button className="btn sm" onClick={() => make(c, false)} title="A private link to send to the customer, so they can sign in themselves">Copy link</button></td>
                   </tr>
                 ))}
               </tbody>
