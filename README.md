@@ -182,6 +182,7 @@ make test
 | `TMS_AUTOSTART` | `1` | Start the clock when the API starts |
 | `TMS_LAB_DIR` | `api/.lab` | Where what-if results are kept |
 | `TMS_LAB_WORKERS` | CPU cores minus one, at most 4 | How many what-if runs go at once |
+| `TMS_ROUTE_CACHE` | `700` | Routes kept in memory across all companies, about 95 kB each. Lower it on a small server |
 | `NEXT_PUBLIC_API_URL` | same host, port 8000 | Where the web app finds the API |
 | `TMS_CORS` | `*` | Web addresses allowed to call the API from a browser. Online, the web app's address |
 | `TMS_MAX_GUESTS` | 150 | How many try-the-demo companies are kept at once |

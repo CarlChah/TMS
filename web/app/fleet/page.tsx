@@ -58,7 +58,7 @@ export default function Fleet() {
                   <td className="num">{num(t.loaded_mi)}</td><td className="num">{num(t.empty_pct, 1)}</td><td className="num">{num(t.utilisation_pct, 0)}</td><td className="num">{t.mpg ? num(t.mpg, 1) : ""}</td>
                   <td className="num" style={t.pm_due_in < 3000 ? { color: "var(--warn2)" } : undefined}>{num(t.pm_due_in)} mi</td>
                   <td className="nowrap">
-                    {t.status === "available" && t.at !== t.home && t.role === "otr" && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/send-home`, {}, `${t.unit} is heading home empty.`)}>Send home</button>}{" "}
+                    {t.status === "available" && t.at !== t.home && t.role === "otr" && !t.next_trip && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/send-home`, {}, `${t.unit} is heading home empty.`)}>Send home</button>}{" "}
                     {t.status === "available" && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/status`, { status: "maintenance", hours: 8 }, `${t.unit} is in the shop for 8 hours.`)}>To shop</button>}
                     {t.status === "maintenance" && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/status`, { status: "available" }, `${t.unit} is back in service.`)}>Back in service</button>}
                   </td>
