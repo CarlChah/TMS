@@ -128,11 +128,12 @@ class LabProvider:
         if sh:
             s0, s1 = window(sh, start)
             kind = sh["type"]
+            place = sh.get("place")
             if kind == "storm":
-                label, lon, lat, rad = STORM_REGIONS[sh["region"]]
+                label, lon, lat, rad = (place["label"], place["lon"], place["lat"], 150) if place else STORM_REGIONS[sh["region"]]
                 add(s0, "signal", kind="weather", label=label, end=s1, lon=lon, lat=lat, radius_mi=rad, factor=round(float(sh["speed_pct"]) / 100.0, 2), source="manual")
             elif kind == "closure":
-                label, road, lon, lat, rad = CLOSURES[sh["road"]]
+                label, road, lon, lat, rad = (place["label"], place["road"], place["lon"], place["lat"], 30) if place else CLOSURES[sh["road"]]
                 edges = sorted(g.edges_named(road, lon, lat, rad))
                 add(s0, "signal", kind="closure", label=label, end=s1, lon=lon, lat=lat, radius_mi=rad, factor=0.0, edges=edges, data={"road": road}, source="manual")
             elif kind == "breakdowns":
@@ -140,10 +141,10 @@ class LabProvider:
                     for t, rng in self._arrivals("breakdown", RATES["breakdown"] * share * (float(sh["times"]) - 1.0), s0, s1, f"{part}-wave"):
                         add(t, "breakdown", n=f"wave{part}{len(ev)}", minutes=rng.uniform(150, 360), kinds=kinds)
             elif kind == "docks":
-                area = next((t for t in terms if t.code == sh["area"]), None)
+                area = next(((t.lon, t.lat) for t in terms if t.code == sh["area"]), None) if not place else (place["lon"], place["lat"])
                 if area is not None:
                     for loc in db.scalars(select(M.Location).order_by(M.Location.id)):
-                        if haversine(loc.lon, loc.lat, area.lon, area.lat) <= 60:
+                        if haversine(loc.lon, loc.lat, area[0], area[1]) <= 60:
                             add(s0, "signal", kind="dock_delay", label=f"Dock backed up at {loc.name}", end=s1, lon=loc.lon, lat=loc.lat, radius_mi=0, factor=1.0,
                                 data={"location_id": loc.id, "extra_min": float(sh["extra_min"])}, source="manual", quiet=True)
             add(s0, "begin")

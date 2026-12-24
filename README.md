@@ -137,8 +137,8 @@ The database is the single source of truth and the simulation advances it in fiv
 
 ## The what-if lab
 
-The lab answers one question: what is the optimizer worth when things go wrong? It replays the sample
-fortnight several times in the background, each in its own process and database, and compares them.
+The lab answers one question: what is the optimizer worth when things go wrong? It replays the loaded
+carrier's freight (the sample fortnight, or your own uploaded data) several times in the background, each in its own process and database, and compares them.
 
 - **Fair by construction.** Every run has the same orders, fleet and drivers. Background weather, rush
   hours, crashes, breakdowns and slow docks are drawn from the seed before any truck moves, so every
@@ -150,7 +150,7 @@ fortnight several times in the background, each in its own process and database,
   optimizer gains little, or a simple rule comes out ahead, the screen says so.
 
 Saved examples for each shock ship with the code, so the screen has results before the first run.
-A fresh comparison takes roughly four minutes per batch of runs. [How it works and what it leaves out](docs/what-if.md).
+A fresh comparison of the sample takes roughly four minutes per batch of runs; the screen shows an estimate for your carrier and server before it starts. A small hosted instance (under 600 MB of memory) shows the saved examples and declines new comparisons. [How it works and what it leaves out](docs/what-if.md).
 
 ## Layout
 
@@ -182,6 +182,9 @@ make test
 | `TMS_AUTOSTART` | `1` | Start the clock when the API starts |
 | `TMS_LAB_DIR` | `api/.lab` | Where what-if results are kept |
 | `TMS_LAB_WORKERS` | CPU cores minus one, at most 4 | How many what-if runs go at once |
+| `TMS_LAB_RUNS` | `auto` | `auto` offers new what-if comparisons when the machine has at least 600 MB of memory, `off` shows saved examples only, `on` always offers them |
+| `TMS_LAB_CORES`, `TMS_LAB_MEMORY_MB` | read from the container | What the machine can spare for what-if runs, when the container does not report it |
+| `TMS_LAB_MAX_MINUTES` | `120` | Longest what-if comparison the server accepts |
 | `NEXT_PUBLIC_API_URL` | same host, port 8000 | Where the web app finds the API |
 | `TMS_CORS` | `*` | Web addresses allowed to call the API from a browser. Online, the web app's address |
 | `TMS_MAX_GUESTS` | 150 | How many try-the-demo companies are kept at once |
