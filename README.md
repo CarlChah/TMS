@@ -30,6 +30,8 @@ realistic made-up data with one command.
 
 **Customer portal.** Each shipper gets a private, phone-friendly site: live tracking of its own freight, instant prices it can book, invoices and printable paperwork, plus a public tracking link for one shipment. See [docs/customer-portal.md](docs/customer-portal.md).
 
+**Paperwork, extra charges and files.** Staff and customers store documents with each shipment (signed bills of lading, delivery receipts, photos). Paperwork details and extra charges such as detention or lumper fees are typed in or uploaded in a spreadsheet, approved, and added to the customer's invoice. Customers can file damage claims. See [docs/paperwork.md](docs/paperwork.md).
+
 ![A public tracking page](docs/img/customer-tracking.png)
 
 ## Run it

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { STAGE_LABEL, api, fmtT, hrs, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 import { copyText } from "@/lib/portal";
+import { OrderPaperwork } from "./Paperwork";
 import { Chip, Drawer, Loading, Risk, Term } from "./ui";
 
 const PHASE: Record<string, string> = { driving: "Driving", dwell: "At the dock", waiting: "Waiting for the dock to open", rest: "10-hour rest", restart: "34-hour restart", break: "30-minute break", breakdown: "Broken down" };
@@ -190,6 +191,7 @@ export function OrderDrawer({ id, onClose, onTrip }: { id: number; onClose: () =
         </tbody></table>
       </div>
       {o.invoice && <div className="tiny muted" style={{ marginTop: 6 }}>Issued {fmtT(o.invoice.issued, "day")}, due {fmtT(o.invoice.due, "day")} · {o.invoice.status}</div>}
+      <OrderPaperwork orderId={id} onChange={reload} stamp={`${o.status}:${o.invoice?.total ?? ""}`} />
       {o.trips?.length > 0 && (
         <>
           <h3 style={{ margin: "16px 0 8px" }}>Trips</h3>
