@@ -123,11 +123,11 @@ def test_upload_replaces_the_carrier_and_the_sample_comes_back(client):
     # a broken file changes nothing
     r = client.post("/api/data/upload?filename=bad.xlsx", content=b"nope").json()
     assert r["loaded"] is False and r["errors"]
-    assert client.get("/api/meta").json()["company"] == "Harborline Freight"
+    assert client.get("/api/meta").json()["company"] == "GehirnTruckOp"
     # the check endpoint reports without loading
     r = client.post("/api/data/check?filename=lone-star.xlsx", content=make_xlsx(texas())).json()
     assert r["ok"] and r["summary"]["orders"] == 4
-    assert client.get("/api/meta").json()["company"] == "Harborline Freight"
+    assert client.get("/api/meta").json()["company"] == "GehirnTruckOp"
     # load it
     r = client.post("/api/data/upload?filename=lone-star.xlsx", content=make_xlsx(texas())).json()
     assert r["loaded"] and r["state"]["source"] == "upload" and r["state"]["loaded"]["tractors"] == 3
@@ -154,7 +154,7 @@ def test_upload_replaces_the_carrier_and_the_sample_comes_back(client):
     assert client.get("/api/analytics/overview").json()["loaded_mi"] == 0
     # the sample is one call away, and the upload stays saved
     st = client.post("/api/data/activate", json={"source": "sample"}).json()
-    assert st["source"] == "sample" and st["company"] == "Harborline Freight" and st["upload"]["company"] == "lone star" and st["loaded"]["tractors"] == 62
+    assert st["source"] == "sample" and st["company"] == "GehirnTruckOp" and st["upload"]["company"] == "lone star" and st["loaded"]["tractors"] == 62
     assert client.post("/api/sim/step", json={"minutes": 120}).status_code == 200
     assert client.post("/api/data/activate", json={"source": "upload"}).json()["company"] == "lone star"
     # forgetting the upload falls back to the sample

@@ -1,4 +1,4 @@
-"""The sample carrier: Harborline Freight, a fictional Boston-based fleet.
+"""The sample carrier: GehirnTruckOp, a fictional Boston-based fleet.
 
 ``generate(seed)`` builds a plain dictionary (terminals, customers, locations,
 tractors, trailers, drivers, orders). ``importer.load_dataset`` writes it to

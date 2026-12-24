@@ -5,6 +5,7 @@ import LiveMap from "@/components/LiveMap";
 import { Loading, Term, Tile } from "@/components/ui";
 import { api, fmtT, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import WorkQueue from "@/components/WorkQueue";
 
 const KIND_ICON: Record<string, string> = { weather: "Weather", traffic: "Traffic", accident: "Accident", closure: "Closure", breakdown: "Breakdown", dock_delay: "Dock delay" };
 
@@ -65,6 +66,7 @@ export default function ControlTower() {
           <p>Every truck, live. Blue arrows are hauling freight, hollow ones are running empty. Click a truck to see its driver, load and route.</p>
         </div>
       </div>
+      <WorkQueue overview={k} />
       {!k ? <Loading error={error} /> : (
         <div className="grid g6" style={{ marginBottom: 14 }}>
           <Tile label="Trucks rolling" value={k.trucks_rolling} unit={`of ${k.trucks_total}`} sub={`${k.trucks_down} out of service`} />
@@ -111,7 +113,7 @@ export default function ControlTower() {
           </div>
         </div>
         <div className="grid">
-          <div className="panel">
+          <div className="panel" id="alerts">
             <div className="ph"><h3>Alerts</h3><span className="chip warn">{alerts?.length ?? 0} open</span></div>
             <div className="scroll" style={{ maxHeight: 300 }}>
               {alerts?.length ? alerts.map((a) => <AlertCard key={a.id} a={a} onDone={reloadAlerts} />) : <div className="empty">No open alerts. Every load is on schedule.</div>}

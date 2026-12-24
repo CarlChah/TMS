@@ -5,7 +5,7 @@ It plans full-truckload and less-than-truckload freight, finds paying loads for 
 trip home, runs the fleet live on a map of the United States, reacts to traffic,
 weather and breakdowns as they happen, and bills the customer when the freight is delivered.
 
-It ships with a sample carrier, **Harborline Freight** of Boston, so everything runs on
+It ships with a sample carrier, **GehirnTruckOp** of Boston, so everything runs on
 realistic made-up data with one command.
 
 ![Control tower](docs/img/control-tower.png)
@@ -56,8 +56,19 @@ make web        # terminal 2: web app on :3000
 ```
 
 Press **Run** in the bar at the top. One real second is one simulated minute by default;
-speed it up to 1800x to watch a full day in under a minute. **Restart** replays the
-same two weeks from the start.
+speed it up to 1800x to watch a full day in under a minute. **Run settings**, at the right of
+that bar, holds autopilot, the signal switches, the network size and **Restart**, which replays
+the same two weeks from the start.
+
+### Finding your way around
+
+The screens sit under five menus at the top: **Operations**, **Planning**, **Fleet and customers**,
+**Billing and reports** and **Setup**. Each entry says in a line what the screen is for, and on a
+phone the menus fold into one Menu button. **Search** (Ctrl or Cmd + K, or `/`) jumps to a screen,
+an order, a trip, a truck, a driver or a customer. The control tower opens on **Needs attention**:
+a count of everything waiting on a person (alerts, loads with no truck, spot offers, trucks out of
+service, driver messages, charges to approve, claims), each linking to where it is handled.
+To add a screen to the menu, add one line to `web/lib/nav.ts`.
 
 ## The sample carrier
 
@@ -131,7 +142,7 @@ The database is the single source of truth and the simulation advances it in fiv
 - **Partner carriers**: when no truck of ours can reach a contract load in time, it is handed to a partner carrier at a quoted price. We keep the customer and the invoice, the screens show the margin kept or lost, and a load is only turned down when the partner price is too far above what the customer pays. A dispatcher can also hand a load over by hand from the order panel.
 - **Real driver hours**: 11 hours driving, 14-hour day, 30-minute break, 10 hours rest, and 70 hours on duty counted over a rolling eight days from a daily log.
 - **Speed policy**: tell the fleet to cruise eco, standard or fast. Slower trucks burn about 7% less fuel and CO2 per mile but spend more driver hours, so the emissions goal has a real lever to pull.
-- **Two network sizes**: the chooser beside Restart switches between the regional carrier (62 tractors around the Northeast) and a national one (198 tractors, 24 yards coast to coast, about 1,700 orders in two weeks). At national size a full truckload plan still solves to optimal in about a second. Set `TMS_NETWORK=national` to start there.
+- **Two network sizes**: the chooser under **Run settings** (top right, with Restart) switches between the regional carrier (62 tractors around the Northeast) and a national one (198 tractors, 24 yards coast to coast, about 1,700 orders in two weeks). At national size a full truckload plan still solves to optimal in about a second. Set `TMS_NETWORK=national` to start there.
 
   ![National network](docs/img/national.png)
 

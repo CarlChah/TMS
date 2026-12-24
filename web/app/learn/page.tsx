@@ -41,7 +41,7 @@ export default function Learn() {
       {tab === "how" && (
         <div className="grid g2">
           <div className="panel"><div className="ph"><h3>The business</h3></div><div className="pb ink2">
-            <p style={{ marginTop: 0 }}>Harborline Freight is an asset-owned carrier: it owns its trucks and employs its drivers, so an idle truck or an empty mile is money lost. It sells two services.</p>
+            <p style={{ marginTop: 0 }}>GehirnTruckOp is an asset-owned carrier: it owns its trucks and employs its drivers, so an idle truck or an empty mile is money lost. It sells two services.</p>
             <p><b>Full truckload (FTL).</b> One customer buys the whole trailer, door to door. Long-haul sleeper trucks run from New England to Chicago, Columbus, Charlotte, Atlanta, Jacksonville and Dallas. The hard part is the trip home: the planner looks for a paying load near each delivery so the truck does not come back empty.</p>
             <p style={{ marginBottom: 0 }}><b>Less than truckload (LTL).</b> Many small shipments share a trailer. City trucks collect them by day, trailers move between six northeast terminals overnight, and city trucks deliver the next morning. The hard part is filling trailers: small lanes are combined through the Boston hub.</p>
           </div></div>

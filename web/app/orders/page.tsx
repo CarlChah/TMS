@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { useDetail } from "@/components/details";
 import { Chip, Drawer, Loading, Term } from "@/components/ui";
 import { STAGE_LABEL, api, fmtT, money, num, useApi } from "@/lib/api";
@@ -87,9 +88,13 @@ function NewOrder({ onClose, onMade }: { onClose: () => void; onMade: (id: numbe
   );
 }
 
-export default function Orders() {
-  const [status, setStatus] = useState("");
-  const [mode, setMode] = useState("");
+function Orders() {
+  // A link such as /orders?status=booked&mode=FTL (from the control tower) opens with that filter on.
+  const sp = useSearchParams();
+  const wantStatus = sp.get("status") || "", wantMode = sp.get("mode") || "";
+  const [status, setStatus] = useState(wantStatus);
+  const [mode, setMode] = useState(wantMode);
+  useEffect(() => { setStatus(wantStatus); setMode(wantMode); }, [wantStatus, wantMode]);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("pickup");
   const [page, setPage] = useState(0);
@@ -147,4 +152,8 @@ export default function Orders() {
       {detail.node}
     </div>
   );
+}
+
+export default function OrdersPage() {
+  return <Suspense fallback={<div className="gatewait">Loading</div>}><Orders /></Suspense>;
 }
