@@ -107,8 +107,8 @@ export default function WhatIf() {
   const days = useMemo(() => {
     if (!s) return [];
     const n = s.daily.optimizer.normal, k = s.daily.optimizer.shock;
-    return n.map((d: any, i: number) => ({ label: d.label, values: [d.delivered >= 8 ? d.on_time_pct : null, k[i]?.delivered >= 8 ? k[i].on_time_pct : null] }));
-  }, [s]);
+    return n.slice(0, r?.days || 14).map((d: any, i: number) => ({ label: d.label, values: [d.delivered >= 8 ? d.on_time_pct : null, k[i]?.delivered >= 8 ? k[i].on_time_pct : null] }));
+  }, [s, r?.days]);
   const lowest = Math.min(100, ...days.flatMap((d: any) => d.values.filter((x: any) => x != null)));
   const rows = (s?.metrics || []).filter((m: any) => all || ["margin", "on_time_pct", "ftl_on_time_pct", "late", "ftl_own", "ftl_partner", "ftl_declined", "tl_empty_pct", "co2_t"].includes(m.key));
 
@@ -170,9 +170,9 @@ export default function WhatIf() {
                 <div key={x.id} className="alert" style={{ cursor: "pointer", background: sel === x.id ? "rgba(75,146,241,.1)" : undefined }} onClick={() => setSel(x.id)}>
                   <div className="row" style={{ flexWrap: "nowrap" }}>
                     <span className="small grow">{x.shock_text}</span>
-                    <button className="pill sm" title={x.status === "running" || x.status === "queued" ? "Stop this run" : "Remove this result"} onClick={(e) => { e.stopPropagation(); remove(x.id); }}>
+                    {!x.example && <button className="pill sm" title={x.status === "running" || x.status === "queued" ? "Stop this run" : "Remove this result"} onClick={(e) => { e.stopPropagation(); remove(x.id); }}>
                       {x.status === "running" || x.status === "queued" ? "Stop" : "Remove"}
-                    </button>
+                    </button>}
                   </div>
                   <div className="row tiny muted" style={{ marginTop: 4 }}>
                     {x.status === "done" ? <Chip label={x.example ? "Saved example" : "Done"} tone={x.example ? "acc" : "good"} /> : x.status === "running" ? <Chip label={`${Math.round(x.progress * 100)}%`} tone="acc" /> : x.status === "queued" ? <Chip label="Waiting" /> : <Chip label={x.status === "cancelled" ? "Stopped" : "Failed"} tone="bad" />}
@@ -252,7 +252,7 @@ export default function WhatIf() {
                       <div className="ph"><h3>On-time delivery by day, optimizer</h3></div>
                       <div className="pb">
                         <LineChart data={days} series={["Normal fortnight", "With the shock"]} colors={["#8e8d89", "var(--s1)"]} dashed={[true, false]} yMax={100} yMin={Math.max(0, Math.floor((lowest - 5) / 10) * 10)} fmt={(x) => num(x, 0) + "%"} />
-                        <div className="tiny muted chartcap">Share of each day&apos;s deliveries that arrived inside the promised window{r.worlds > 1 ? ", in the first world" : ""}. Days with fewer than eight deliveries are left out.</div>
+                        <div className="tiny muted chartcap">Share of each day&apos;s deliveries that arrived inside the promised window{r.worlds > 1 ? ", in the first world" : ""}. Days with fewer than eight deliveries are left out, and so are the two wrap-up days.</div>
                       </div>
                     </div>
                   </div>

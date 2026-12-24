@@ -10,9 +10,9 @@ from .catalog import POLICIES
 
 # (key, label, unit, which direction is better, floor below which a one-world difference is called chance)
 METRICS = [
-    ("margin", "Margin", "$", "up", 4000.0),
-    ("revenue", "Revenue", "$", "up", 4000.0),
-    ("cost", "Operating cost", "$", "down", 4000.0),
+    ("margin", "Margin", "$", "up", 6000.0),
+    ("revenue", "Revenue", "$", "up", 6000.0),
+    ("cost", "Operating cost", "$", "down", 6000.0),
     ("on_time_pct", "Delivered on time", "%", "up", 1.0),
     ("ftl_on_time_pct", "Truckloads on time", "%", "up", 1.5),
     ("ltl_on_time_pct", "LTL on time", "%", "up", 1.0),
@@ -150,7 +150,7 @@ def _findings(run: dict, cells: dict, hit: dict, value: list[dict]) -> list[dict
         out.append({"tone": tone, "text": text})
     # 3. how far to trust it
     if worlds == 1:
-        out.append({"tone": "neutral", "text": "This is one fortnight of weather, traffic and breakdowns. Margin gaps under about $4,000 and service gaps under about "
+        out.append({"tone": "neutral", "text": "This is one fortnight of weather, traffic and breakdowns. Margin gaps under about $6,000 and service gaps under about "
                     "one point are treated as chance. Run three worlds to see how much the answer moves."})
     else:
         out.append({"tone": "neutral", "text": f"Each figure is the average of {worlds} worlds: the same orders and fleet under {worlds} different draws of weather, traffic "

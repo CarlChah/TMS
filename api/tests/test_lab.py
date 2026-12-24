@@ -148,3 +148,17 @@ def test_a_two_day_comparison_runs_end_to_end_and_reuses_the_normal_fortnight(cl
     assert sorted(a["status"] for a in again["arms"]) == ["cached", "cached", "done", "done"]
     assert client.delete(f"/api/lab/runs/{again['id']}").status_code == 200
     assert client.get(f"/api/lab/runs/{again['id']}").status_code == 404
+
+
+def test_saved_examples_cover_every_shock_and_open(client, tmp_path, monkeypatch):
+    from app.lab.jobs import lab
+
+    monkeypatch.setattr(lab, "root", tmp_path)
+    monkeypatch.setattr(lab, "_loaded", False)
+    monkeypatch.setattr(lab, "runs", {})
+    monkeypatch.setattr(lab, "_examples", False, raising=False)
+    runs = client.get("/api/lab/runs").json()
+    assert {r["shock"]["type"] for r in runs if r["example"]} == set(catalog.SHOCKS)
+    for r in runs:
+        full = client.get(f"/api/lab/runs/{r['id']}").json()
+        assert full["status"] == "done" and len(full["summary"]["findings"]) >= 3 and full["summary"]["cells"]["optimizer"]["shock"]["margin"] > 0

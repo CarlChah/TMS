@@ -60,7 +60,7 @@ Runs are repeatable: the same request gives the same numbers.
 Even with the same world, a small change early on (one truck leaving ten minutes later) can cascade
 into different choices later. So a difference between two runs is part signal and part chance.
 
-- With **one world**, a gap is treated as real only above a fixed floor: about $4,000 of margin, one
+- With **one world**, a gap is treated as real only above a fixed floor: about $6,000 of margin, one
   point of on-time delivery, and similar floors for the other rows.
 - With **three worlds** (three different draws of background events, same orders and fleet), figures
   are averages, and a gap counts only when every world agrees on its direction.
