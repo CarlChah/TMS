@@ -35,6 +35,60 @@ def check_owned(base=None) -> None:
                                "so one company could read another's rows. Declare it as class X(Owned, Base).")
 
 
+def _default_sql(col, dialect) -> str | None:
+    """The column's default written as SQL, for rows that exist before the column does. None when it has none."""
+    import json
+
+    from sqlalchemy import JSON, literal
+    d = col.default
+    if d is None or getattr(d, "is_sequence", False) or getattr(d, "is_clause_element", False):
+        return None
+    try:
+        value = d.arg(None) if d.is_callable else d.arg
+        if isinstance(col.type, JSON):
+            value, kind = json.dumps(value), None
+        else:
+            kind = col.type
+        lit = literal(value, kind) if kind is not None else literal(value)
+        return str(lit.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
+    except Exception:
+        return None
+
+
+def add_missing_columns(eng=None, base=None) -> list[str]:
+    """Bring an older database up to the current models without losing what is saved in it.
+
+    ``create_all`` makes new tables but never touches an existing one, so a column added to a model would be
+    missing from a database that already holds companies and accounts. This adds each missing column, filling
+    existing rows with the column's default. It only ever adds: a renamed, retyped or removed column needs its
+    own written step, and until then the old column is simply left in place.
+    """
+    from sqlalchemy import inspect
+    eng = eng or engine
+    base = base or Base
+    insp = inspect(eng)
+    prep = eng.dialect.identifier_preparer
+    added: list[str] = []
+    with eng.begin() as conn:
+        for table in base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                sql = f"ALTER TABLE {prep.quote(table.name)} ADD COLUMN {prep.quote(col.name)} {col.type.compile(dialect=eng.dialect)}"
+                default = _default_sql(col, eng.dialect)
+                if default is not None:
+                    sql += f" DEFAULT {default}"
+                    if not col.nullable:
+                        sql += " NOT NULL"
+                # A required column with no default is added as optional: existing rows have nothing to put there.
+                conn.exec_driver_sql(sql)
+                added.append(f"{table.name}.{col.name}")
+    return added
+
+
 def make_engine(url: str | None = None):
     url = url or config.DATABASE_URL
     if url.startswith("postgres://"):
