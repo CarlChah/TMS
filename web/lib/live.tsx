@@ -8,7 +8,7 @@ export type Truck = {
   next: { name: string; eta: string | null; kind: string; lon: number; lat: number } | null;
 };
 export type Sig = { id: number; kind: string; label: string; lon: number | null; lat: number | null; radius_mi: number; factor: number; start: string; end: string; edges: number[]; source: string };
-export type Sim = { now: string; start: string; speed: number; running: boolean; seed: number; settings: any; day: number; days: number; error: string };
+export type Sim = { now: string; start: string; speed: number; running: boolean; seed: number; settings: any; day: number; days: number; error: string; network?: string };
 export type Ev = { ts: string; kind: string; entity: string; entity_id: number | null; actor: string; message: string };
 type Live = {
   sim: Sim | null; trucks: Truck[]; signals: Sig[]; openAlerts: number; events: Ev[]; connected: boolean; tickAt: number; meta: any;

@@ -735,9 +735,13 @@ class Engine:
         busy = {x.tractor_id for x in db.scalars(select(M.Trip).where(M.Trip.status.in_(("in_progress", "dispatched", "planned"))))}
         cur = db.get(M.Tractor, trip.tractor_id)
         best = None
+        reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in (s.order_ids or [])]))
         for t in db.scalars(select(M.Tractor).where(M.Tractor.status == "available", M.Tractor.role == "otr")):
             if t.id in busy or not t.driver_id:
                 continue
+            trl = db.get(M.Trailer, t.trailer_id or 0)
+            if reefer and (trl is None or trl.kind != "reefer"):
+                continue  # a refrigerated load can only move to a truck pulling a reefer
             if haversine(t.lon, t.lat, stop.lon, stop.lat) > 250:
                 continue
             d = db.get(M.Driver, t.driver_id)
@@ -775,6 +779,9 @@ class Engine:
                 orders = self._orders(db, [oid for s in trip.stops for oid in s.order_ids])
                 if new_t is None or new_t.status != "available" or (trip.state or {}).get("leg", 0) != 0 or trip.stops[0].status != "pending":
                     return "That option is no longer possible."
+                trl = db.get(M.Trailer, new_t.trailer_id or 0)
+                if any(o.equipment == "reefer" for o in orders) and (trl is None or trl.kind != "reefer"):
+                    return "That truck no longer pulls a refrigerated trailer."
                 self.cancel_trip(db, trip, "reassigned to a closer truck", actor, release=True)
                 for o in orders:
                     o.status = "booked"

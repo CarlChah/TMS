@@ -107,4 +107,4 @@ def snapshot(db, include_events: bool = True) -> dict:
 
 def sim_dict(st: M.SimState) -> dict:
     return {"now": st.now.isoformat(), "start": st.start.isoformat(), "speed": st.speed, "running": st.running, "seed": st.seed,
-            "settings": st.settings, "day": (st.now - st.start).days + 1, "days": int(st.counters.get("days", 14)), "error": hub.last_error}
+            "settings": st.settings, "day": (st.now - st.start).days + 1, "days": int(st.counters.get("days", 14)), "network": st.counters.get("network", "regional"), "error": hub.last_error}

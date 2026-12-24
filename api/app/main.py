@@ -25,16 +25,20 @@ from .sim.engine import LOCK, engine
 from .sim.signals import SCENARIOS, STORMS, make_accident, make_breakdown
 
 
-def init_db(reset: bool = False, seed_value: int | None = None) -> None:
+def init_db(reset: bool = False, seed_value: int | None = None, network: str | None = None) -> None:
     if reset:
         dbm.Base.metadata.drop_all(dbm.engine)
     dbm.Base.metadata.create_all(dbm.engine)
     with dbm.session_scope() as db:
         if db.scalars(select(M.Company).limit(1)).first() is None:
-            importer.load_dataset(db, seed.generate(seed_value))
+            net = network or config.NETWORK
+            data = seed.generate(seed_value, network=net)
+            importer.load_dataset(db, data)
             st = S.sim(db)
             st.running = config.AUTOSTART
-            S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded: seed {st.seed}.", actor="system")
+            st.counters = {**(st.counters or {}), "network": net}
+            S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded ({net} network, {len(data['tractors'])} tractors, "
+                  f"{len(data['orders'])} orders): seed {st.seed}.", actor="system")
     engine.reset_cache()
     graph().set_closed(set())
 
@@ -218,8 +222,11 @@ def sim_settings(body: dict = Body(...)):
 
 @app.post("/api/sim/reset")
 def sim_reset(body: dict = Body(default={})):
+    net = body.get("network")
+    if net is not None and net not in seed.NETWORKS:
+        bad("Network is regional or national.")
     with LOCK:
-        init_db(reset=True, seed_value=body.get("seed"))
+        init_db(reset=True, seed_value=body.get("seed"), network=net)
         with dbm.session_scope() as db:
             st = S.sim(db)
             st.running = bool(body.get("running", False))
