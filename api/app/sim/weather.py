@@ -50,10 +50,10 @@ API = os.environ.get("TMS_NWS_URL", "https://api.weather.gov")
 USER_AGENT = os.environ.get("TMS_NWS_USER_AGENT", "tms-weather-signals/1.0 (open-source transportation management demo)")
 REFRESH_SECONDS = float(os.environ.get("TMS_NWS_REFRESH_S", "300"))
 ZONE_BUDGET = int(os.environ.get("TMS_NWS_ZONE_BUDGET", "800"))  # zone outlines fetched per refresh, at most
-# States the network can reach: the lower 48 east of the Rockies.
+# States the network can reach: the lower 48, since the national sample network runs coast to coast.
 STATES = [s for s in os.environ.get(
     "TMS_NWS_STATES",
-    "AL,AR,CT,DC,DE,FL,GA,IA,IL,IN,KS,KY,LA,MA,MD,ME,MI,MN,MO,MS,NC,NE,NH,NJ,NY,OH,OK,PA,RI,SC,TN,TX,VA,VT,WI,WV").split(",") if s]
+    "AL,AR,AZ,CA,CO,CT,DC,DE,FL,GA,IA,ID,IL,IN,KS,KY,LA,MA,MD,ME,MI,MN,MO,MS,MT,NC,ND,NE,NH,NJ,NM,NV,NY,OH,OK,OR,PA,RI,SC,SD,TN,TX,UT,VA,VT,WA,WI,WV,WY").split(",") if s]
 
 # What each kind of alert does to a truck's speed inside it. These factors are this project's
 # working assumptions, not weather service figures: 0.5 means half of normal speed.
