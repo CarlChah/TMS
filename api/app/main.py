@@ -40,7 +40,11 @@ def _schema_is_current() -> bool:
 
 
 def init_db(reset: bool = False) -> None:
-    """Create the tables. ``reset`` empties the database: every company and account (used by tests)."""
+    """Create the tables. ``reset`` empties the database: every company and account (used by tests).
+
+    Apart from ``reset``, the only database that is ever emptied is one from before accounts existed, which held
+    nothing but the regenerable sample carrier. Any later database is updated in place and keeps its data.
+    """
     if reset or not _schema_is_current():
         dbm.Base.metadata.drop_all(dbm.engine)
         engine_mod.forget()
@@ -48,6 +52,10 @@ def init_db(reset: bool = False) -> None:
         hub.reset()
     dbm.check_owned()
     dbm.Base.metadata.create_all(dbm.engine)
+    # Saved companies and accounts must survive an update: new columns are added to the tables already there.
+    added = dbm.add_missing_columns()
+    if added:
+        print("Database updated in place, columns added: " + ", ".join(added), flush=True)
 
 
 @asynccontextmanager

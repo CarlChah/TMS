@@ -234,5 +234,10 @@ After that every merge to `main` goes online by itself. As written it uses Rende
 The comments in `render.yaml` say which three lines to change for an always-on site. A custom domain such as `tms.example.com`
 is added in Render's dashboard under the web service's settings.
 
+**Updates keep saved data.** When a new version starts, new tables are created and new columns are added to the
+tables already there (`add_missing_columns` in `api/app/db.py`), so companies, accounts and uploads survive. This only
+ever adds. When changing `api/app/models.py`: give a new column a plain default or make it optional; do not rename,
+retype or remove a column that is already online without writing the step that moves its data.
+
 The API must run as a single process (it keeps each company's live engine in memory), so it suits a host that runs a
 long-lived container, not a serverless one.
