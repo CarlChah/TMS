@@ -5,7 +5,7 @@ It plans full-truckload and less-than-truckload freight, finds paying loads for 
 trip home, runs the fleet live on a map of the United States, reacts to traffic,
 weather and breakdowns as they happen, and bills the customer when the freight is delivered.
 
-It ships with a sample carrier, **Harborline Freight** of Boston, so everything runs on
+It ships with a sample carrier, **GehirnTruckOp** of Boston, so everything runs on
 realistic made-up data with one command.
 
 ![Control tower](docs/img/control-tower.png)
@@ -34,6 +34,8 @@ realistic made-up data with one command.
 
 **Paperwork, extra charges and files.** Staff and customers store documents with each shipment (signed bills of lading, delivery receipts, photos). Paperwork details and extra charges such as detention or lumper fees are typed in or uploaded in a spreadsheet, approved, and added to the customer's invoice. Customers can file damage claims. See [docs/paperwork.md](docs/paperwork.md).
 
+**Arrival times that learn.** Every arrival time starts from miles, dock time and legal rest stops, then is corrected from the carrier's own finished trips and shown with a likely range ("ETA 14:20, likely 14:05 to 14:50"). Each forecast is stored and marked against what happened: over four simulated weeks the average miss fell from 23 to 14 minutes, almost all of it on local routes, and the range held 82% of arrivals against an aim of 80%. See [docs/arrival-times.md](docs/arrival-times.md).
+
 ![A public tracking page](docs/img/customer-tracking.png)
 
 ## Run it
@@ -56,8 +58,19 @@ make web        # terminal 2: web app on :3000
 ```
 
 Press **Run** in the bar at the top. One real second is one simulated minute by default;
-speed it up to 1800x to watch a full day in under a minute. **Restart** replays the
-same two weeks from the start.
+speed it up to 1800x to watch a full day in under a minute. **Run settings**, at the right of
+that bar, holds autopilot, the signal switches, the network size and **Restart**, which replays
+the same two weeks from the start.
+
+### Finding your way around
+
+The screens sit under five menus at the top: **Operations**, **Planning**, **Fleet and customers**,
+**Billing and reports** and **Setup**. Each entry says in a line what the screen is for, and on a
+phone the menus fold into one Menu button. **Search** (Ctrl or Cmd + K, or `/`) jumps to a screen,
+an order, a trip, a truck, a driver or a customer. The control tower opens on **Needs attention**:
+a count of everything waiting on a person (alerts, loads with no truck, spot offers, trucks out of
+service, driver messages, charges to approve, claims), each linking to where it is handled.
+To add a screen to the menu, add one line to `web/lib/nav.ts`.
 
 ## The sample carrier
 
@@ -131,14 +144,14 @@ The database is the single source of truth and the simulation advances it in fiv
 - **Partner carriers**: when no truck of ours can reach a contract load in time, it is handed to a partner carrier at a quoted price. We keep the customer and the invoice, the screens show the margin kept or lost, and a load is only turned down when the partner price is too far above what the customer pays. A dispatcher can also hand a load over by hand from the order panel.
 - **Real driver hours**: 11 hours driving, 14-hour day, 30-minute break, 10 hours rest, and 70 hours on duty counted over a rolling eight days from a daily log.
 - **Speed policy**: tell the fleet to cruise eco, standard or fast. Slower trucks burn about 7% less fuel and CO2 per mile but spend more driver hours, so the emissions goal has a real lever to pull.
-- **Two network sizes**: the chooser beside Restart switches between the regional carrier (62 tractors around the Northeast) and a national one (198 tractors, 24 yards coast to coast, about 1,700 orders in two weeks). At national size a full truckload plan still solves to optimal in about a second. Set `TMS_NETWORK=national` to start there.
+- **Two network sizes**: the chooser under **Run settings** (top right, with Restart) switches between the regional carrier (62 tractors around the Northeast) and a national one (198 tractors, 24 yards coast to coast, about 1,700 orders in two weeks). At national size a full truckload plan still solves to optimal in about a second. Set `TMS_NETWORK=national` to start there.
 
   ![National network](docs/img/national.png)
 
 ## The what-if lab
 
-The lab answers one question: what is the optimizer worth when things go wrong? It replays the sample
-fortnight several times in the background, each in its own process and database, and compares them.
+The lab answers one question: what is the optimizer worth when things go wrong? It replays the loaded
+carrier's freight (the sample fortnight, or your own uploaded data) several times in the background, each in its own process and database, and compares them.
 
 - **Fair by construction.** Every run has the same orders, fleet and drivers. Background weather, rush
   hours, crashes, breakdowns and slow docks are drawn from the seed before any truck moves, so every
@@ -150,7 +163,7 @@ fortnight several times in the background, each in its own process and database,
   optimizer gains little, or a simple rule comes out ahead, the screen says so.
 
 Saved examples for each shock ship with the code, so the screen has results before the first run.
-A fresh comparison takes roughly four minutes per batch of runs. [How it works and what it leaves out](docs/what-if.md).
+A fresh comparison of the sample takes roughly four minutes per batch of runs; the screen shows an estimate for your carrier and server before it starts. A small hosted instance (under 600 MB of memory) shows the saved examples and declines new comparisons. [How it works and what it leaves out](docs/what-if.md).
 
 ## Layout
 
@@ -182,6 +195,10 @@ make test
 | `TMS_AUTOSTART` | `1` | Start the clock when the API starts |
 | `TMS_LAB_DIR` | `api/.lab` | Where what-if results are kept |
 | `TMS_LAB_WORKERS` | CPU cores minus one, at most 4 | How many what-if runs go at once |
+| `TMS_ROUTE_CACHE` | `700` | Routes kept in memory across all companies, about 95 kB each. Lower it on a small server |
+| `TMS_LAB_RUNS` | `auto` | `auto` offers new what-if comparisons when the machine has at least 600 MB of memory, `off` shows saved examples only, `on` always offers them |
+| `TMS_LAB_CORES`, `TMS_LAB_MEMORY_MB` | read from the container | What the machine can spare for what-if runs, when the container does not report it |
+| `TMS_LAB_MAX_MINUTES` | `120` | Longest what-if comparison the server accepts |
 | `NEXT_PUBLIC_API_URL` | same host, port 8000 | Where the web app finds the API |
 | `TMS_CORS` | `*` | Web addresses allowed to call the API from a browser. Online, the web app's address |
 | `TMS_MAX_GUESTS` | 150 | How many try-the-demo companies are kept at once |
@@ -233,6 +250,11 @@ After that every merge to `main` goes online by itself. As written it uses Rende
 15 minutes without visitors and take about a minute to wake, and the free database is removed after 30 days unless upgraded.
 The comments in `render.yaml` say which three lines to change for an always-on site. A custom domain such as `tms.example.com`
 is added in Render's dashboard under the web service's settings.
+
+**Updates keep saved data.** When a new version starts, new tables are created and new columns are added to the
+tables already there (`add_missing_columns` in `api/app/db.py`), so companies, accounts and uploads survive. This only
+ever adds. When changing `api/app/models.py`: give a new column a plain default or make it optional; do not rename,
+retype or remove a column that is already online without writing the step that moves its data.
 
 The API must run as a single process (it keeps each company's live engine in memory), so it suits a host that runs a
 long-lived container, not a serverless one.

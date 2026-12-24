@@ -31,8 +31,17 @@ services:
           envVarKey: RENDER_EXTERNAL_HOSTNAME
       - key: TMS_AUTOSTART
         value: "1"
+      - key: TMS_ROUTE_CACHE # routes kept in memory, about 95 kB each: half the usual number leaves room for a what-if run in 512 MB
+        value: "350"
       - key: TMS_LAB_WORKERS # what-if runs, one at a time: each is a process of its own and a small instance has little memory
         value: "1"
+      # What this instance can spare for what-if runs. With the free plan's numbers the lab shows its saved examples
+      # and declines new comparisons, which would take hours and run the API out of memory. On a larger plan,
+      # set these to that plan's processor share and memory (for example "1" and "2048") and comparisons turn on.
+      - key: TMS_LAB_CORES
+        value: "0.1"
+      - key: TMS_LAB_MEMORY_MB
+        value: "512"
 
   - type: web
     name: gehirntruckop-web

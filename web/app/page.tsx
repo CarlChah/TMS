@@ -3,8 +3,9 @@ import { useMemo, useState } from "react";
 import { AlertCard, useDetail } from "@/components/details";
 import LiveMap from "@/components/LiveMap";
 import { Loading, Term, Tile } from "@/components/ui";
-import { api, fmtT, money, num, useApi } from "@/lib/api";
+import { api, fmtRange, fmtT, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import WorkQueue from "@/components/WorkQueue";
 
 const KIND_ICON: Record<string, string> = { weather: "Weather", traffic: "Traffic", accident: "Accident", closure: "Closure", breakdown: "Breakdown", dock_delay: "Dock delay" };
 
@@ -65,6 +66,7 @@ export default function ControlTower() {
           <p>Every truck, live. Blue arrows are hauling freight, hollow ones are running empty. Click a truck to see its driver, load and route.</p>
         </div>
       </div>
+      <WorkQueue overview={k} />
       {!k ? <Loading error={error} /> : (
         <div className="grid g6" style={{ marginBottom: 14 }}>
           <Tile label="Trucks rolling" value={k.trucks_rolling} unit={`of ${k.trucks_total}`} sub={`${k.trucks_down} out of service`} />
@@ -93,7 +95,7 @@ export default function ControlTower() {
                   {trip ? (
                     <div className="row wrap" style={{ gap: "6px 22px" }}>
                       <span><span className="muted">Next stop</span> {t.next?.name || "none"}</span>
-                      <span><span className="muted">ETA</span> <span className="mono">{fmtT(t.next?.eta)}</span></span>
+                      <span><span className="muted"><Term t="ETA">ETA</Term></span> <span className="mono">{fmtT(t.next?.eta)}</span>{fmtRange(t.next?.eta_lo, t.next?.eta_hi) && <span className="muted" title="8 arrivals in 10 have fallen inside this range, judged from this carrier's own past trips"> · likely {fmtRange(t.next?.eta_lo, t.next?.eta_hi)}</span>}</span>
                       <span><span className="muted"><Term t="HOS">Hours left</Term></span> <span className="mono">{trip.hos?.drive_left_h} h driving</span></span>
                       <span><span className="muted">Miles so far</span> <span className="mono">{num(trip.loaded_mi)} loaded, {num(trip.empty_mi)} empty</span></span>
                       {trip.revenue > 0 && <span><span className="muted">Revenue</span> <span className="mono">{money(trip.revenue)}</span></span>}
@@ -111,7 +113,7 @@ export default function ControlTower() {
           </div>
         </div>
         <div className="grid">
-          <div className="panel">
+          <div className="panel" id="alerts">
             <div className="ph"><h3>Alerts</h3><span className="chip warn">{alerts?.length ?? 0} open</span></div>
             <div className="scroll" style={{ maxHeight: 300 }}>
               {alerts?.length ? alerts.map((a) => <AlertCard key={a.id} a={a} onDone={reloadAlerts} />) : <div className="empty">No open alerts. Every load is on schedule.</div>}

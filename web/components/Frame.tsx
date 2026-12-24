@@ -2,6 +2,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { homeFor, useAuth } from "@/lib/auth";
+import { OFFICE_SEEN, tokenKey } from "@/lib/api";
 import { LiveProvider } from "@/lib/live";
 import PortalShell from "./PortalShell";
 import Shell from "./Shell";
@@ -19,7 +20,14 @@ export default function Frame({ children }: { children: React.ReactNode }) {
   const bare = isBare(path);
   useEffect(() => {
     if (bare || me === undefined) return;
-    if (me === null) router.replace("/signin" + (path !== "/" ? "?next=" + encodeURIComponent(path) : ""));
+    if (me === null) {
+      // a driver or customer who wanders onto an office address goes back to their own screens, not to the office sign-in
+      let own = "";
+      try {
+        own = window.localStorage.getItem(OFFICE_SEEN) ? "" : window.localStorage.getItem(tokenKey("driver")) ? "/driver" : window.localStorage.getItem(tokenKey("portal")) ? "/portal" : "";
+      } catch {}
+      router.replace(own || "/signin" + (path !== "/" ? "?next=" + encodeURIComponent(path) : ""));
+    }
     else if (!me.user.staff) router.replace(homeFor(me));
   }, [bare, me, path, router]);
   // Customers and people following a tracking link get their own plain frame.

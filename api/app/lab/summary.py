@@ -155,4 +155,7 @@ def _findings(run: dict, cells: dict, hit: dict, value: list[dict]) -> list[dict
     else:
         out.append({"tone": "neutral", "text": f"Each figure is the average of {worlds} worlds: the same orders and fleet under {worlds} different draws of weather, traffic "
                     "and breakdowns. A gap is called real only when every world agrees on its direction."})
+    if int(run.get("days") or 14) != 14:  # a shorter or longer replay is not a fortnight
+        for f in out:
+            f["text"] = f["text"].replace("fortnight", "run")
     return out

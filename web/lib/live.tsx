@@ -5,7 +5,7 @@ import { api, apiBase, getToken } from "./api";
 export type Truck = {
   id: number; unit: string; lon: number; lat: number; heading: number; status: string; role: string; phase: string | null;
   trip_id: number | null; trip: string | null; kind: string | null; risk: string; loaded: boolean;
-  next: { name: string; eta: string | null; kind: string; lon: number; lat: number } | null;
+  next: { name: string; eta: string | null; eta_lo?: string | null; eta_hi?: string | null; kind: string; lon: number; lat: number } | null;
 };
 export type Sig = { id: number; kind: string; label: string; lon: number | null; lat: number | null; radius_mi: number; factor: number; start: string; end: string; edges: number[]; source: string;
   real?: { event: string; severity: string; area: string; headline: string; sender: string; ends: string; url: string } | null };

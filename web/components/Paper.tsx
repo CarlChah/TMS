@@ -1,4 +1,5 @@
 "use client";
+import { DocThumbs } from "./DriverPhone";
 import { useEffect } from "react";
 import { fmtT, money, num } from "@/lib/api";
 
@@ -21,7 +22,7 @@ export function Paper({ title, onClose, children }: { title: string; onClose: ()
   );
 }
 
-const addr = (p: any) => <>{p.name}<br />{p.city}, {p.state}</>;
+const addr = (p: any) => <>{p.name}{p.street && p.street !== p.name ? <><br />{p.street}</> : null}<br />{p.city}, {p.state}{p.zip ? " " + p.zip : ""}</>;
 
 export function BillOfLading({ s, carrier, customer }: { s: any; carrier: string; customer: string }) {
   return (
@@ -60,6 +61,7 @@ export function ProofOfDelivery({ s, carrier }: { s: any; carrier: string }) {
         <thead><tr><th>Pallets received</th><th>Weight, lb</th><th>Exceptions</th></tr></thead>
         <tbody><tr><td>{s.pod?.pieces ?? s.pallets}</td><td>{num(s.weight)}</td><td>{s.pod?.exceptions || "none"}</td></tr></tbody>
       </table>
+      {s.pod?.docs?.length > 0 && <div style={{ margin: "10px 0" }}><h4>Signature and photos from the driver</h4><DocThumbs docs={s.pod.docs} base={`/api/portal/shipments/${s.id}/pictures`} /></div>}
       <p className="pfoot">Proof of delivery is the signed record that the receiver got the freight, and in what condition. Sample document from a demonstration system.</p>
     </>
   );
@@ -82,6 +84,34 @@ export function InvoiceSheet({ inv, carrier, customer, terms }: { inv: any; carr
         </tbody>
       </table>
       <p className="pfoot">Sample document from a demonstration system.</p>
+    </>
+  );
+}
+
+export function QuoteSheet({ q, carrier, customer }: { q: any; carrier: string; customer: string }) {
+  return (
+    <>
+      <div className="phead"><div><h1>Quote</h1><div>{q.number}</div></div><div className="r"><b>{carrier}</b><br />Issued {fmtT(q.created, "full")}<br />Prices held until {fmtT(q.expires, "full")}</div></div>
+      <div className="pcols">
+        <div><h4>Prepared for</h4>{customer}</div>
+        <div><h4>Pick up at</h4>{q.origin ? addr(q.origin) : ""}</div>
+        <div><h4>Deliver to</h4>{q.dest ? addr(q.dest) : ""}</div>
+      </div>
+      <div className="pcols">
+        <div><h4>Freight</h4>{num(q.inputs.weight)} lb on {q.inputs.pallets} pallet{q.inputs.pallets === 1 ? "" : "s"}{q.inputs.commodity ? <><br />{q.inputs.commodity}</> : null}<br />Class {q.inputs.freight_class}</div>
+        <div><h4>Ready for pickup</h4>{fmtT(q.inputs.pickup_open, "full")}</div>
+        <div><h4>Distance</h4>{num(q.inputs.miles)} miles by road</div>
+      </div>
+      {q.options.map((o: any) => (
+        <table key={o.key} style={{ marginTop: 14 }}>
+          <thead><tr><th>{o.mode === "FTL" ? "Full truckload" : "Shared truck (LTL)"}, {o.service} · delivered by {fmtT(o.delivery_close, "full")}</th><th className="r">Amount</th></tr></thead>
+          <tbody>
+            {o.lines.map((l: any, i: number) => <tr key={i}><td>{l.label}</td><td className="r">{money(l.amount, 2)}</td></tr>)}
+            <tr><td><b>Total</b></td><td className="r"><b>{money(o.total, 2)}</b></td></tr>
+          </tbody>
+        </table>
+      ))}
+      <p className="pfoot">Times are US Eastern. Prices cover the freight as described; a wait of more than two hours at a dock, or a change in weight or pallets, changes the price. Sample document from a demonstration system.</p>
     </>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { BarList } from "@/components/charts";
 import { useDetail } from "@/components/details";
 import { DriverPhone } from "@/components/DriverPhone";
@@ -10,10 +11,15 @@ import { useLive } from "@/lib/live";
 const ROLE: Record<string, string> = { otr: "Long haul", city: "City", linehaul: "Linehaul" };
 const DSTAT: Record<string, string> = { driving: "Driving", on_duty: "On duty", off: "Off duty", sleeper: "Resting", restart: "34 h restart" };
 
-export default function Fleet() {
+const TABS = ["tractors", "drivers", "trailers", "use"];
+
+function Fleet() {
   const { data, error, reload } = useApi<any>("/api/fleet", 5000);
   const { toast, refresh } = useLive();
-  const [tab, setTab] = useState("tractors");
+  // A link such as /fleet?tab=drivers (from search or the control tower) opens on that tab.
+  const want = useSearchParams().get("tab") || "";
+  const [tab, setTab] = useState(TABS.includes(want) ? want : "tractors");
+  useEffect(() => { if (TABS.includes(want)) setTab(want); }, [want]);
   const [role, setRole] = useState("");
   const [phone, setPhone] = useState<number | null>(null);
   const { data: phones } = useApi<Record<string, { active: boolean; hands_on: boolean; unread: number }>>("/api/fleet/phones", 5000);
@@ -58,7 +64,7 @@ export default function Fleet() {
                   <td className="num">{num(t.loaded_mi)}</td><td className="num">{num(t.empty_pct, 1)}</td><td className="num">{num(t.utilisation_pct, 0)}</td><td className="num">{t.mpg ? num(t.mpg, 1) : ""}</td>
                   <td className="num" style={t.pm_due_in < 3000 ? { color: "var(--warn2)" } : undefined}>{num(t.pm_due_in)} mi</td>
                   <td className="nowrap">
-                    {t.status === "available" && t.at !== t.home && t.role === "otr" && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/send-home`, {}, `${t.unit} is heading home empty.`)}>Send home</button>}{" "}
+                    {t.status === "available" && t.at !== t.home && t.role === "otr" && !t.next_trip && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/send-home`, {}, `${t.unit} is heading home empty.`)}>Send home</button>}{" "}
                     {t.status === "available" && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/status`, { status: "maintenance", hours: 8 }, `${t.unit} is in the shop for 8 hours.`)}>To shop</button>}
                     {t.status === "maintenance" && <button className="pill sm" onClick={() => act(`/api/fleet/tractors/${t.id}/status`, { status: "available" }, `${t.unit} is back in service.`)}>Back in service</button>}
                   </td>
@@ -110,4 +116,8 @@ export default function Fleet() {
       {detail.node}
     </div>
   );
+}
+
+export default function FleetPage() {
+  return <Suspense fallback={<div className="gatewait">Loading</div>}><Fleet /></Suspense>;
 }

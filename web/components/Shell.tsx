@@ -1,17 +1,22 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, fmtT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useLive } from "@/lib/live";
-import { Term } from "./ui";
+import { useDetail } from "./details";
+import JumpTo from "./JumpTo";
+import TopNav, { useDismiss } from "./TopNav";
 
-const LINKS = [
-  ["/", "Control tower"], ["/dispatch", "Dispatch board"], ["/orders", "Orders"], ["/paperwork", "Paperwork"], ["/planning", "Planning"], ["/whatif", "What-if lab"], ["/ltl", "LTL network"],
-  ["/fleet", "Fleet and drivers"], ["/customers", "Customers"], ["/service", "Service"], ["/finance", "Finance and emissions"], ["/data", "Your data"], ["/learn", "How it works"],
-];
 const SPEEDS = [1, 30, 60, 180, 600, 1800];
+/** The switches behind "Run settings": setting key, name, and what it does in plain words. */
+const SWITCHES: [string, string, string][] = [
+  ["autopilot", "Autopilot", "The system plans, dispatches and applies low-cost fixes by itself. Off, a dispatcher approves each step."],
+  ["random_signals", "Random signals", "Let the simulator invent traffic, weather, breakdowns and dock delays."],
+  ["real_weather", "Real weather", "Also apply the weather alerts in effect right now, from the National Weather Service. Needs internet access."],
+  ["broker_overflow", "Partner carriers", "When no truck of ours can reach a contract load in time, hand it to a partner carrier at a quoted price."],
+];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -19,6 +24,22 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { sim, connected, control, setSetting, openAlerts, refresh, toast, meta } = useLive();
   const own = meta?.source === "upload"; // a company's uploaded data is loaded, not the sample carrier
   const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const setupRef = useDismiss(setup, () => setSetup(false));
+  const detail = useDetail();
+  // Ctrl or Cmd + K opens search from anywhere; so does "/" when the cursor is not in a box.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName || "");
+      if ((e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey)) {
+        e.preventDefault();
+        setSearching(true);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   const reset = async (network?: string) => {
     const net = network || sim?.network || "regional";
     const what = net === "national" ? "the national network (198 tractors coast to coast, about 1,700 orders)" : "the regional network (62 tractors around the Northeast, about 720 orders)";
@@ -56,14 +77,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </svg>
           <span>GehirnTruckOp <small>TMS</small></span>
         </Link>
-        <nav className="navlinks" aria-label="Screens">
-          {LINKS.map(([href, label]) => (
-            <Link key={href} href={href} className="pill" aria-current={path === href ? "page" : undefined}>
-              {label}
-              {href === "/" && openAlerts > 0 && <span className="chip warn" style={{ height: 18, padding: "0 6px" }}>{openAlerts}</span>}
-            </Link>
-          ))}
-        </nav>
+        <TopNav guest={!!me?.company.guest} alerts={openAlerts} onSearch={() => setSearching(true)} onSignOut={() => signOut()} />
         <span className="grow" />
         <div className="acct">
           <span className="who" title={me?.user.email || "Guest demo"}>
@@ -73,7 +87,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {me?.company.guest
             ? <Link href="/signin?mode=create" className="pill sm cta" title="Create an account and keep everything in this demo">Save to an account</Link>
             : <Link href="/team" className="pill sm" aria-current={path === "/team" ? "page" : undefined}>Team</Link>}
-          <button className="pill sm" onClick={() => signOut()}>{me?.company.guest ? "Leave" : "Sign out"}</button>
+          <button className="pill sm signout" onClick={() => signOut()}>{me?.company.guest ? "Leave" : "Sign out"}</button>
         </div>
       </header>
       <div className="simbar" role="region" aria-label="Simulation clock">
@@ -93,34 +107,43 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
         <button className="pill sm" onClick={() => step(60)} disabled={busy || !sim} title="Jump the clock forward one hour">+1 h</button>
         <button className="pill sm" onClick={() => step(360)} disabled={busy || !sim} title="Jump the clock forward six hours">+6 h</button>
-        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-          <input type="checkbox" checked={!!sim?.settings?.autopilot} onChange={(e) => setSetting({ autopilot: e.target.checked })} />
-          <Term t="Autopilot" />
-        </label>
-        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-          <input type="checkbox" checked={!!sim?.settings?.random_signals} onChange={(e) => setSetting({ random_signals: e.target.checked })} />
-          <span title="Let the simulator invent traffic, weather, breakdowns and dock delays">Random signals</span>
-        </label>
-        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-          <input type="checkbox" checked={!!sim?.settings?.real_weather} onChange={(e) => setSetting({ real_weather: e.target.checked })} />
-          <span title="Also apply the weather alerts in effect right now, from the National Weather Service. Needs internet access.">Real weather</span>
-        </label>
-        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
-          <input type="checkbox" checked={sim?.settings?.broker_overflow !== false} onChange={(e) => setSetting({ broker_overflow: e.target.checked })} />
-          <Term t="Brokering a load">Partner carriers</Term>
-        </label>
         <span className="grow" />
         <span className="row small muted" style={{ gap: 6 }}>
           <i className={"dot " + (connected ? "live" : "off")} /> {connected ? "Live" : "Reconnecting"}
         </span>
-        <select className="pillsel" aria-label="Sample network size" title="How big a carrier to simulate: regional is 62 trucks around the Northeast, national is 198 trucks coast to coast. Changing it restarts the sample." value={sim?.network || "regional"} disabled={busy || !sim} onChange={(e) => reset(e.target.value)}>
-          <option value="regional">Regional</option>
-          <option value="national">National</option>
-        </select>
-        <button className="pill sm" onClick={() => reset()} disabled={busy} title="Restart the sample from its first morning">Restart</button>
+        <div className="menu" ref={setupRef}>
+          <button className="pill sm menutrigger" aria-haspopup="true" aria-expanded={setup} onClick={() => setSetup(!setup)} title="Autopilot, signals, weather, partner carriers, network size and restart">
+            Run settings
+            <span className={"chip " + (sim?.settings?.autopilot ? "acc" : "")}>Autopilot {sim?.settings?.autopilot ? "on" : "off"}</span>
+            <svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+          {setup && (
+            <div className="menupanel end runsettings" role="group" aria-label="Run settings">
+              {SWITCHES.map(([key, label, hint]) => (
+                <label key={key} className="switchrow">
+                  <input type="checkbox" checked={key === "broker_overflow" ? sim?.settings?.broker_overflow !== false : !!sim?.settings?.[key]} onChange={(e) => setSetting({ [key]: e.target.checked })} />
+                  <span><b>{label}</b><small>{hint}</small></span>
+                </label>
+              ))}
+              <div className="switchrow">
+                <span><b>Sample network</b><small>Regional is 62 trucks around the Northeast. National is 198 trucks coast to coast. Changing it restarts the sample.</small></span>
+                <select className="pillsel" aria-label="Sample network size" value={sim?.network || "regional"} disabled={busy || !sim} onChange={(e) => reset(e.target.value)}>
+                  <option value="regional">Regional</option>
+                  <option value="national">National</option>
+                </select>
+              </div>
+              <div className="switchrow">
+                <span><b>Start over</b><small>Go back to the first morning. Your account, team and uploaded data stay.</small></span>
+                <button className="pill sm" onClick={() => reset()} disabled={busy}>Restart</button>
+              </div>
+            </div>
+          )}
+        </div>
         {sim?.error && <div className="note bad" style={{ flexBasis: "100%" }}>The clock hit a problem and is retrying: {sim.error}</div>}
       </div>
       <main>{children}</main>
+      {searching && <JumpTo guest={!!me?.company.guest} onClose={() => setSearching(false)} openOrder={detail.openOrder} openTrip={detail.openTrip} />}
+      {detail.node}
     </>
   );
 }

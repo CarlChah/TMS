@@ -39,8 +39,19 @@ def _schema_is_current() -> bool:
     return "public_id" in {c["name"] for c in insp.get_columns("company")} and insp.has_table("user")
 
 
+def _rename_sample_carrier() -> None:
+    """Companies still on the sample carrier's old name take the current one. A company's own name is left alone."""
+    from sqlalchemy import update
+    with dbm.engine.begin() as con:
+        con.execute(update(M.Company).where(M.Company.name.in_(config.FORMER_DEMO_COMPANIES)).values(name=config.DEMO_COMPANY))
+
+
 def init_db(reset: bool = False) -> None:
-    """Create the tables. ``reset`` empties the database: every company and account (used by tests)."""
+    """Create the tables. ``reset`` empties the database: every company and account (used by tests).
+
+    Apart from ``reset``, the only database that is ever emptied is one from before accounts existed, which held
+    nothing but the regenerable sample carrier. Any later database is updated in place and keeps its data.
+    """
     if reset or not _schema_is_current():
         dbm.Base.metadata.drop_all(dbm.engine)
         engine_mod.forget()
@@ -48,6 +59,11 @@ def init_db(reset: bool = False) -> None:
         hub.reset()
     dbm.check_owned()
     dbm.Base.metadata.create_all(dbm.engine)
+    # Saved companies and accounts must survive an update: new columns are added to the tables already there.
+    added = dbm.add_missing_columns()
+    if added:
+        print("Database updated in place, columns added: " + ", ".join(added), flush=True)
+    _rename_sample_carrier()
 
 
 @asynccontextmanager
@@ -75,6 +91,10 @@ app.include_router(driver_api.router)
 from .lab.routes import router as lab_router  # noqa: E402
 
 app.include_router(lab_router)
+
+from . import eta as eta_mod  # noqa: E402
+
+app.include_router(eta_mod.router)
 
 
 @app.exception_handler(ValueError)
@@ -115,7 +135,8 @@ def order_dict(o: M.Order, terms: dict | None = None) -> dict:
 def stop_dict(s: M.Stop) -> dict:
     return {"id": s.id, "seq": s.seq, "kind": s.kind, "name": s.name, "lon": s.lon, "lat": s.lat, "order_ids": s.order_ids, "drop_ids": s.drop_ids,
             "window_open": iso(s.window_open), "window_close": iso(s.window_close), "planned_arrive": iso(s.planned_arrive), "planned_depart": iso(s.planned_depart),
-            "eta": iso(s.eta), "actual_arrive": iso(s.actual_arrive), "actual_depart": iso(s.actual_depart), "status": s.status, "late_min": s.late_min,
+            "eta": iso(s.eta), "eta_lo": iso(s.eta_lo), "eta_hi": iso(s.eta_hi), "eta_base": iso(s.eta_base),
+            "actual_arrive": iso(s.actual_arrive), "actual_depart": iso(s.actual_depart), "status": s.status, "late_min": s.late_min,
             "detention_min": s.detention_min, "miles": round(s.miles, 1), "loaded": s.loaded, "pod": s.pod, "rescheduled": s.rescheduled, "dwell_min": s.dwell_min}
 
 
@@ -233,6 +254,8 @@ def sim_settings(body: dict = Body(...)):
                 bad(f"Unknown setting {k}.")
             if k == "real_weather" and not isinstance(v, bool):
                 bad("real_weather is true or false.")
+            if k == "learned_eta" and not isinstance(v, bool):
+                bad("learned_eta is true or false.")
             if k == "speed_policy" and v not in S.SPEED_POLICY:
                 bad("Speed policy is eco, standard or fast.")
             if k == "ftl_policy" and v not in ("optimizer", "out_and_back", "greedy"):
@@ -356,7 +379,7 @@ def _order_inputs(db: Session, body: dict) -> dict:
     if not 0 < pallets <= 26:
         bad("Pallets must be between 1 and 26, a full 53-foot trailer.")
     if mode == "LTL" and (a.terminal_id is None or b.terminal_id is None):
-        bad("LTL service covers the Northeast terminals only. Book this as a full truckload.")
+        bad("LTL service runs only between places served by our LTL terminals. Book this as a full truckload.")
     if mode == "LTL" and (weight > 12000 or pallets > 10):
         bad("That is too big for LTL (over 12,000 lb or 10 pallets). Book it as a full truckload.")
     miles = graph().miles(a.lon, a.lat, b.lon, b.lat)

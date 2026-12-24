@@ -1,11 +1,16 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiBase } from "./api";
+import { apiBase, getToken, tokenKey } from "./api";
 
-/** Where the browser keeps the sign-in key. The same name the staff sign-in uses, so one sign-in per browser. */
-export const TOKEN_KEY = "tms_token";
-export const getKey = () => (typeof window === "undefined" ? "" : window.localStorage.getItem(TOKEN_KEY) || "");
+/** Where the browser keeps a customer link's key: its own slot, so opening a customer link does not sign the office out. */
+export const TOKEN_KEY = tokenKey("portal");
+export const getKey = () => (typeof window === "undefined" ? "" : getToken() || "");
 export const setKey = (k: string) => (k ? window.localStorage.setItem(TOKEN_KEY, k) : window.localStorage.removeItem(TOKEN_KEY));
+
+/** Carrier staff work on one customer's behalf at a time; which one is remembered per browser tab. */
+const AS_KEY = "tms_portal_as";
+export const getAs = () => { try { return typeof window === "undefined" ? "" : window.sessionStorage.getItem(AS_KEY) || ""; } catch { return ""; } };
+export const setAs = (id: string) => { try { id ? window.sessionStorage.setItem(AS_KEY, id) : window.sessionStorage.removeItem(AS_KEY); } catch {} };
 
 export class Denied extends Error {}
 
@@ -15,6 +20,8 @@ export async function papi<T = any>(path: string, opts?: { method?: string; body
   const key = getKey();
   if (key) headers.Authorization = "Bearer " + key;
   if (opts?.body !== undefined) headers["Content-Type"] = "application/json";
+  const as = getAs();
+  if (as && path.startsWith("/api/portal/")) path += (path.includes("?") ? "&" : "?") + "customer_id=" + encodeURIComponent(as);
   let res: Response;
   try {
     res = await fetch(apiBase() + path, { method: opts?.method || (opts?.body !== undefined ? "POST" : "GET"), headers, body: opts?.body !== undefined ? JSON.stringify(opts.body) : undefined, cache: "no-store" });

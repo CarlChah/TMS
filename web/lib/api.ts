@@ -10,17 +10,38 @@ export function apiBase(): string {
 }
 
 const TOKEN_KEY = "tms_token";
+/** One browser can hold three sign-ins at once: the office's, a customer link's and a driver's. Opening a customer link
+ * or a driver's phone page in the browser the office uses must not sign the office out, so each keeps its own slot. */
+export type Area = "staff" | "portal" | "driver";
+export function areaOf(path: string): Area {
+  if (path === "/portal" || path.startsWith("/portal/") || path.startsWith("/track/")) return "portal";
+  if (path === "/driver" || path.startsWith("/driver/")) return "driver";
+  return "staff";
+}
+/** Set once the office has signed in on this browser, so signing out leads to the office sign-in and not to a customer or driver page opened here earlier. */
+export const OFFICE_SEEN = "tms_office_seen";
+export const tokenKey = (area: Area) => (area === "staff" ? TOKEN_KEY : `${TOKEN_KEY}_${area}`);
+function here(): Area {
+  return typeof window === "undefined" ? "staff" : areaOf(window.location.pathname);
+}
+/** The sign-in for the page being shown. A customer or driver page with no sign-in of its own uses the office's, which is how staff preview those pages. */
 export function getToken(): string | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+    if (typeof window === "undefined") return null;
+    const area = here();
+    // A tab where staff are working on a customer's behalf (opened with ?as=) is the office's, even if a customer link was opened in this browser before.
+    if (area === "portal" && window.sessionStorage.getItem("tms_portal_as")) return window.localStorage.getItem(TOKEN_KEY);
+    return window.localStorage.getItem(tokenKey(area)) || window.localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
 }
-export function setToken(token: string | null) {
+export function setToken(token: string | null, area: Area = here()) {
   try {
-    if (token) window.localStorage.setItem(TOKEN_KEY, token);
-    else window.localStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      window.localStorage.setItem(tokenKey(area), token);
+      if (area === "staff") window.localStorage.setItem(OFFICE_SEEN, "1");
+    } else window.localStorage.removeItem(tokenKey(area));
   } catch {}
   window.dispatchEvent(new Event("tms-auth"));
 }
@@ -125,6 +146,12 @@ export function fmtT(s?: string | null, mode: "full" | "time" | "day" | "short" 
   if (mode === "day") return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
   if (mode === "full") return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hm}`;
   return `${DOW[d.getUTCDay()]} ${hm}`;
+}
+/** The likely arrival range, "13:05 to 13:50", or with the day when it runs past midnight. Empty until the system has history to base it on. */
+export function fmtRange(lo?: string | null, hi?: string | null): string {
+  const a = parseT(lo), b = parseT(hi);
+  if (!a || !b || b.getTime() - a.getTime() < 10 * 60000) return "";
+  return `${fmtT(lo, "time")} to ${a.getUTCDate() === b.getUTCDate() ? fmtT(hi, "time") : fmtT(hi)}`;
 }
 export const money = (v?: number | null, digits = 0) =>
   v == null || isNaN(v) ? "" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });

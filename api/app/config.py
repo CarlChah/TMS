@@ -18,7 +18,9 @@ def _origin(o: str) -> str:
 
 # Which web addresses may call the API from a browser. "*" (any) suits a laptop; online it is the web app's address.
 CORS_ORIGINS = [_origin(o) for o in os.environ.get("TMS_CORS", "*").split(",") if o.strip()]
-DEMO_COMPANY = "Harborline Freight"
+DEMO_COMPANY = "GehirnTruckOp"
+# Names the sample carrier had before; companies still carrying one are renamed when the API starts.
+FORMER_DEMO_COMPANIES = ("Harborline Freight",)
 # Accounts and hosting
 THROTTLE = os.environ.get("TMS_THROTTLE", "1") == "1"  # slow down password guessing; tests turn it off
 MAX_GUESTS = int(os.environ.get("TMS_MAX_GUESTS", "150"))  # try-the-demo companies kept at once

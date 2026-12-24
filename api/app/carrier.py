@@ -21,7 +21,7 @@ from .db import Base, Owned
 from .geo import graph
 
 # Rows that belong to the account, not to the loaded carrier, and so survive a restart.
-ACCOUNT_TABLES = {"user", "invite", "dataset"}  # portal links and quotes point at customers and orders, so they go with the carrier
+ACCOUNT_TABLES = {"user", "invite", "dataset"}  # portal links point at customers and orders: they are put back by hand when the same ones return
 
 
 def utcnow() -> datetime:
@@ -93,7 +93,12 @@ def _remember_links(db: Session) -> dict:
     """Driver and customer rows are recreated by a reload and get new ids. Note which driver or customer each
     sign-in belongs to by its code, and each driver's phone PIN, so they can be matched up again afterwards."""
     return {"drivers": {d.id: (d.code, getattr(d, "pin_hash", None), getattr(d, "pin_set", None)) for d in db.scalars(select(M.Driver))},
-            "customers": {c.id: c.code for c in db.scalars(select(M.Customer))}}
+            "customers": {c.id: c.code for c in db.scalars(select(M.Customer))},
+            "names": {c.id: (c.code, c.name) for c in db.scalars(select(M.Customer))},
+            "orders": {o.id: (o.number, o.pickup_open) for o in db.scalars(select(M.Order).where(M.Order.id.in_(
+                select(M.PortalAccess.order_id).where(M.PortalAccess.order_id.is_not(None), M.PortalAccess.revoked.is_(False)))))},
+            "portal": [{"customer_id": a.customer_id, "order_id": a.order_id, "kind": a.kind, "token_hash": a.token_hash, "session_id": a.session_id,
+                        "label": a.label, "created": a.created} for a in db.scalars(select(M.PortalAccess).where(M.PortalAccess.revoked.is_(False)))]}
 
 
 def _restore_links(db: Session, links: dict) -> None:
@@ -107,11 +112,32 @@ def _restore_links(db: Session, links: dict) -> None:
             d.pin_hash, d.pin_set = pin_hash, pin_set
     d_map = {old: drivers[code].id for old, (code, _h, _s) in links["drivers"].items() if code in drivers}
     c_map = {old: customers[code].id for old, code in links["customers"].items() if code in customers}
+    # A link a customer was sent keeps working when the same customer (same code and name) comes back, as it does on a restart.
+    # After an upload of different data it does not: a code alone could belong to somebody else.
+    same = {old: customers[code].id for old, (code, name) in links.get("names", {}).items() if code in customers and customers[code].name == name}
+    kept_sessions = set()
+    for a in links.get("portal", []):
+        cust = same.get(a["customer_id"])
+        if cust is None:
+            continue
+        order_id = None
+        if a["kind"] == "shipment":
+            number, pickup = links["orders"].get(a["order_id"], (None, None))
+            o = db.scalars(select(M.Order).where(M.Order.number == number, M.Order.customer_id == cust)).first() if number else None
+            if o is None or o.pickup_open != pickup:
+                continue
+            order_id = o.id
+        elif a["session_id"] is not None:
+            kept_sessions.add(a["session_id"])
+        db.add(M.PortalAccess(customer_id=cust, order_id=order_id, kind=a["kind"], token_hash=a["token_hash"], session_id=a["session_id"],
+                              label=a["label"], created=a["created"]))
+    with tenant.system():
+        kept_users = set(db.scalars(select(M.AuthSession.user_id).where(M.AuthSession.id.in_(kept_sessions)))) if kept_sessions else set()
     for u in db.scalars(select(M.User).where(M.User.role.in_(("driver", "customer")))).all():
         new = d_map.get(u.driver_id) if u.role == "driver" else c_map.get(u.customer_id)
         link_only = u.email is None
-        if new is None or (link_only and u.role == "customer"):
-            # the driver or customer is gone, or this was a portal link (those are listed with the carrier and go with it)
+        if new is None or (link_only and u.role == "customer" and u.id not in kept_users):
+            # the driver or customer is gone, or this was a portal link whose customer did not come back
             auth.revoke_user(db, u.id)
             if link_only:
                 db.delete(u)
@@ -130,6 +156,7 @@ def _restore_links(db: Session, links: dict) -> None:
         else:
             inv.customer_id = new
     db.flush()
+    auth._cache.clear()  # remembered sign-ins still name the old driver and customer rows
 
 
 def _load_sample(db: Session, seed_value: int | None, network: str | None) -> M.Company:

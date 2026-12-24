@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, getToken, setToken } from "./api";
+import { api, areaOf, getToken, setToken } from "./api";
 
 export type Me = {
   user: { id: number; name: string; email: string | null; role: "owner" | "dispatcher" | "driver" | "customer"; driver_id: number | null; customer_id: number | null; staff: boolean };
@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [load]);
   const signIn = useCallback((reply: Me & { token: string }) => {
-    setToken(reply.token);
+    setToken(reply.token, areaOf(homeFor(reply)));  // a driver's or customer's account goes in its own slot
     setMe({ user: reply.user, company: reply.company });
   }, []);
   const signOut = useCallback(async () => {

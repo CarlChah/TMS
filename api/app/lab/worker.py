@@ -30,7 +30,20 @@ def run(spec: dict, progress=None) -> dict:
     dbm.Base.metadata.create_all(dbm.engine)
     shock = spec.get("shock")
     days = int(spec.get("days", 14))
-    ds = seed.generate(int(spec["seed"]), days=days)
+    if spec.get("dataset_path"):
+        # the company's own carrier, as it was first loaded; a shorter run keeps only the orders picked up inside it
+        from datetime import timedelta
+
+        from .. import workbook
+
+        with open(spec["dataset_path"]) as f:
+            ds = workbook.from_json(json.load(f))
+        days = min(days, int(ds.get("days") or days))
+        end = ds["start"].replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=days)
+        ds["orders"] = [o for o in ds["orders"] if o["pickup_open"] < end]
+        ds["days"] = days
+    else:
+        ds = seed.generate(int(spec["seed"]), days=days)
     extra = apply_surge(ds, shock) if shock and shock["type"] == "surge" else 0
     # This process has a database of its own with one company in it: the carrier being tested.
     with tenant.system(), dbm.session_scope() as db:
@@ -39,7 +52,8 @@ def run(spec: dict, progress=None) -> dict:
         with dbm.session_scope() as db:
             importer.load_dataset(db, ds, company=db.get(M.Company, cid))
             st = S.sim(db)
-            settings = {**st.settings, "ftl_policy": spec.get("policy", "optimizer"), "autopilot": True}
+            settings = {**st.settings, "ftl_policy": spec.get("policy", "optimizer"), "autopilot": True,
+                        "learned_eta": False}  # the lab compares planners; arrival times stay on the plain estimate in every arm
             if spec.get("objective"):
                 settings["objective"] = spec["objective"]
             st.settings = settings

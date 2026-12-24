@@ -10,6 +10,7 @@ import heapq
 import json
 from array import array
 import math
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,6 +28,9 @@ def haversine(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return EARTH_MI * 2 * math.asin(min(1.0, math.sqrt(h)))
 
+
+# Shortest-path trees kept in memory, across every company (about 95 kB each).
+TREE_LIMIT = int(os.environ.get("TMS_ROUTE_CACHE", "700"))
 
 class RoadGraph:
     def __init__(self, path: Path = DATA):
@@ -121,10 +125,14 @@ class RoadGraph:
                     miles[v] = miles[u] + e["mi"]
                     prev[v] = eid
                     heapq.heappush(pq, (nd, v))
-        if len(cache) > 900:
-            for k in list(cache)[:300]:  # drop the oldest third
-                cache.pop(k, None)
         cache[src] = (miles, prev)
+        # A tree is about 95 kB, and every company with its own road closures has its own set of them. Keep the total
+        # bounded across all companies, so many carriers with different storms fit in a small server's memory.
+        if sum(len(c) for c in self._sp_caches.values()) > TREE_LIMIT:
+            big = max(self._sp_caches.values(), key=len)
+            for k in list(big)[: max(1, len(big) // 3)]:  # drop the oldest third of the largest set
+                if k != src or big is not cache:
+                    big.pop(k, None)
         return miles, prev
 
     def miles(self, lon1: float, lat1: float, lon2: float, lat2: float) -> float:

@@ -6,12 +6,12 @@ import { useLive } from "@/lib/live";
 import { Drawer, Loading } from "./ui";
 
 /** A picture from the API. An image element cannot send the sign-in, so the file is fetched with it and shown from memory. */
-function DocThumb({ id, label }: { id: number; label: string }) {
+function DocThumb({ id, label, base }: { id: number; label: string; base: string }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     let url = "";
     let gone = false;
-    fetch(`${apiBase()}/api/documents/${id}`, { headers: authHeaders(), cache: "force-cache" })
+    fetch(`${apiBase()}${base}/${id}`, { headers: authHeaders(), cache: "force-cache" })
       .then((r) => (r.ok ? r.blob() : Promise.reject()))
       .then((b) => {
         if (gone) return;
@@ -23,18 +23,18 @@ function DocThumb({ id, label }: { id: number; label: string }) {
       gone = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, base]);
   const style = { width: 64, height: 48, objectFit: "cover" as const, borderRadius: 6, border: "1px solid var(--line2)", background: "#f4f3ef", display: "block" };
   if (!src) return <span style={style} aria-label={label} />;
   return <a href={src} target="_blank" rel="noopener noreferrer" title={label}><img src={src} alt={label} style={style} /></a>;
 }
 
 /** Pictures a driver captured, each opened full size in a new tab. */
-export function DocThumbs({ docs }: { docs?: { id: number; kind: string }[] }) {
+export function DocThumbs({ docs, base = "/api/documents" }: { docs?: { id: number; kind: string }[]; base?: string }) {
   if (!docs?.length) return null;
   return (
     <span className="row wrap" style={{ gap: 6, marginTop: 6 }}>
-      {docs.map((d) => <DocThumb key={d.id} id={d.id} label={d.kind === "signature" ? "Receiver's signature" : "Driver's photo"} />)}
+      {docs.map((d) => <DocThumb key={d.id} id={d.id} base={base} label={d.kind === "signature" ? "Receiver's signature" : "Photo taken at the dock"} />)}
     </span>
   );
 }

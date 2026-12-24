@@ -19,10 +19,45 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import config
-from .catalog import POLICIES, clean_shock, describe
+from .catalog import POLICIES, SAMPLE, clean_shock, describe
 from .summary import summarize
 
 API_DIR = Path(__file__).resolve().parents[2]
+
+
+def _read(path: str) -> str:
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return ""
+
+
+def machine() -> dict:
+    """What this server can spare: processor share and memory, read from the container's limits where there are any."""
+    cores = float(os.cpu_count() or 1)
+    quota = _read("/sys/fs/cgroup/cpu.max").split()
+    if len(quota) == 2 and quota[0].isdigit() and int(quota[1]) > 0:
+        cores = min(cores, int(quota[0]) / int(quota[1]))
+    mem = None
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        v = _read(f)
+        if v.isdigit() and int(v) < 1 << 50:
+            mem = int(v) / 1e6
+            break
+    if os.environ.get("TMS_LAB_CORES"):
+        cores = float(os.environ["TMS_LAB_CORES"])
+    if os.environ.get("TMS_LAB_MEMORY_MB"):
+        mem = float(os.environ["TMS_LAB_MEMORY_MB"])
+    return {"cores": cores, "memory_mb": mem}
+
+
+SERVER_MB = 350.0  # what the API itself needs left over
+
+
+def arm_cost(tractors: int, orders: int, data_days: int, run_days: int, cores: float) -> tuple[float, float]:
+    """Rough seconds and megabytes for one run, from measured runs of 62 and 198 trucks on one full core."""
+    per_day = 0.18 * tractors + 0.05 * orders / max(1, data_days)
+    return per_day * (run_days + 2) / min(1.0, max(0.02, cores)), 150.0 + 0.4 * tractors + 0.03 * orders
 
 
 def source_hash() -> str:
@@ -46,7 +81,9 @@ def source_hash() -> str:
 class Lab:
     def __init__(self, root: str | None = None, workers: int | None = None):
         self.root = Path(root or os.environ.get("TMS_LAB_DIR") or (API_DIR / ".lab"))
-        self.workers = workers or int(os.environ.get("TMS_LAB_WORKERS") or max(1, min(4, (os.cpu_count() or 2) - 1)))
+        self.machine = machine()
+        self.workers = workers or int(os.environ.get("TMS_LAB_WORKERS") or max(1, min(4, int(self.machine["cores"]) - 1)))
+        self.max_minutes = float(os.environ.get("TMS_LAB_MAX_MINUTES") or 120)
         self.lock = threading.RLock()
         self.runs: dict[str, dict] = {}
         self.procs: dict[str, dict[str, subprocess.Popen]] = {}
@@ -54,6 +91,33 @@ class Lab:
         self.thread: threading.Thread | None = None
         self.version = source_hash()
         self._loaded = False
+
+    # ------------------------------------------------------------------ what a run would cost here
+    def off(self) -> str:
+        """Why new runs are not offered on this server, or an empty string when they are."""
+        mode = (os.environ.get("TMS_LAB_RUNS") or "auto").lower()
+        if mode == "off":
+            return "New comparisons are switched off on this server. The saved examples still open."
+        mem = self.machine["memory_mb"]
+        if mode != "on" and mem is not None and mem < SERVER_MB + 250:
+            return (f"This server has {mem:,.0f} MB of memory, which is not enough to replay a fortnight beside the live app. "
+                    "The saved examples still open. Run the app on your own computer, or a larger server, to make new comparisons.")
+        return ""
+
+    def plan(self, carrier: dict, days: int, arms: int) -> dict:
+        """How long a comparison of ``arms`` runs would take here, how many can go at once, and whether that is allowed."""
+        secs, mb = arm_cost(carrier["tractors"], carrier["orders"], carrier["days"], days, self.machine["cores"])
+        mem = self.machine["memory_mb"]
+        at_once = self.workers if mem is None else int(min(self.workers, (mem - SERVER_MB) // mb))
+        minutes = secs * -(-arms // max(1, at_once)) / 60.0
+        why = self.off()
+        if not why and at_once < 1:
+            why = (f"A run of this carrier needs about {mb:,.0f} MB and this server has {mem:,.0f} MB. "
+                   "Try a smaller upload, or run the app on a larger machine.")
+        elif not why and minutes > self.max_minutes:
+            why = (f"This comparison would take about {minutes:,.0f} minutes here, and the limit is {self.max_minutes:,.0f}. "
+                   "Shorten the run, compare fewer planners, or use one world.")
+        return {"minutes": round(minutes, 1), "arm_seconds": round(secs), "arm_mb": round(mb), "at_once": max(0, at_once), "refused": why}
 
     # ------------------------------------------------------------------ storage
     def _load(self) -> None:
@@ -63,6 +127,7 @@ class Lab:
         (self.root / "runs").mkdir(parents=True, exist_ok=True)
         (self.root / "arms").mkdir(parents=True, exist_ok=True)
         (self.root / "tmp").mkdir(parents=True, exist_ok=True)
+        (self.root / "datasets").mkdir(parents=True, exist_ok=True)
         for p in sorted((self.root / "runs").glob("*.json")):
             try:
                 run = json.loads(p.read_text())
@@ -82,12 +147,18 @@ class Lab:
         return self.root / "arms" / f"{key}.json"
 
     # ------------------------------------------------------------------ public
-    def create(self, body: dict, default_objective: dict | None = None) -> dict:
+    def create(self, body: dict, default_objective: dict | None = None, source: dict | None = None) -> dict:
+        """Queue a comparison. ``source`` is the carrier to replay: ``{"dataset", "carrier", "ctx", "seed"}``; left out, the regional sample."""
         self._load()
-        days = body.get("days", config.SIM_DAYS)
-        if isinstance(days, bool) or not isinstance(days, int) or not 2 <= days <= 14:
-            raise ValueError("Days must be a whole number from 2 to 14.")
-        shock = clean_shock(body.get("shock"))
+        source = source or {}
+        info = source.get("carrier") or {"name": config.DEMO_COMPANY, "source": "sample", "tractors": 62, "orders": 728, "days": config.SIM_DAYS}
+        longest = int(info["days"])
+        days = body.get("days", min(longest, 14))
+        shortest = min(2, longest)
+        if isinstance(days, bool) or not isinstance(days, int) or not shortest <= days <= longest:
+            raise ValueError(f"Days must be a whole number from {shortest} to {longest}.")
+        ctx = {**(source.get("ctx") or SAMPLE), "days": days}
+        shock = clean_shock(body.get("shock"), ctx)
         if shock["start_day"] > days:
             raise ValueError(f"The shock starts on day {shock['start_day']:g}, after the {days}-day run ends.")
         policies = body.get("policies") or ["optimizer", "out_and_back"]
@@ -98,9 +169,19 @@ class Lab:
         worlds = body.get("worlds", 1)
         if isinstance(worlds, bool) or not isinstance(worlds, int) or not 1 <= worlds <= 5:
             raise ValueError("Worlds must be a whole number from 1 to 5.")
-        seed = body.get("seed", config.SEED)
+        seed = source.get("seed", body.get("seed", config.SEED))
         if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 10_000_000:
             raise ValueError("Seed must be a whole number.")
+        plan = self.plan(info, days, len(policies) * 2 * worlds)
+        if plan["refused"]:
+            raise PermissionError(plan["refused"])
+        dataset = None
+        if source.get("dataset") is not None:
+            text = json.dumps(source["dataset"], sort_keys=True, default=str)
+            dataset = hashlib.sha1(text.encode()).hexdigest()[:16]
+            path = self.root / "datasets" / f"{dataset}.json"
+            if not path.exists():
+                path.write_text(text)
         objective = body.get("objective") or default_objective
         if objective is not None:
             from tms_optimizer import ObjectiveSpec
@@ -110,11 +191,14 @@ class Lab:
             for pol in policies:
                 for shocked in (False, True):
                     spec = {"seed": seed, "noise_seed": w, "policy": pol, "days": days, "shock": shock if shocked else None, "objective": objective}
+                    if dataset:
+                        spec["dataset"] = dataset
                     arms.append({"key": f"{pol}-{'shock' if shocked else 'normal'}-{w}", "policy": pol, "shocked": shocked, "world": w, "status": "queued",
                                  "day": 0, "days": days + 2, "spec": spec, "metrics": None})
         run = {"id": uuid.uuid4().hex[:10], "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "queued", "shock": shock,
                "shock_text": describe(shock), "policies": policies, "worlds": worlds, "seed": seed, "days": days, "objective": objective, "arms": arms,
-               "summary": None, "error": "", "version": self.version}
+               "summary": None, "error": "", "version": self.version, "carrier": info, "estimate_minutes": plan["minutes"],
+               "at_once": plan["at_once"], "arm_limit_s": max(1800.0, plan["arm_seconds"] * 6.0)}
         with self.lock:
             self.runs[run["id"]] = run
             self.queue.append(run["id"])
@@ -156,6 +240,8 @@ class Lab:
         arms = [{k: a[k] for k in ("key", "policy", "shocked", "world", "status", "day", "days")} for a in run["arms"]]
         done = sum(a["day"] if a["status"] not in ("done", "cached") else a["days"] for a in run["arms"])
         out = {k: run[k] for k in ("id", "created", "status", "shock", "shock_text", "policies", "worlds", "seed", "days", "objective", "error")}
+        out["carrier"] = run.get("carrier") or {"name": config.DEMO_COMPANY, "source": "sample"}
+        out["estimate_minutes"] = run.get("estimate_minutes")
         out["example"] = bool(run.get("example"))
         out["stale"] = run.get("version") != self.version
         out["progress"] = round(done / max(1, sum(a["days"] for a in run["arms"])), 3)
@@ -203,6 +289,7 @@ class Lab:
         tmp = self.root / "tmp"
         env = {**os.environ, "TMS_AUTOSTART": "0", "DATABASE_URL": "sqlite://", "PYTHONPATH": os.pathsep.join([str(API_DIR)] + sys.path)}
         failed = ""
+        started: dict[str, float] = {}
         while True:
             with self.lock:
                 if run["status"] != "running":
@@ -229,12 +316,22 @@ class Lab:
                             del procs[a["key"]]
                             for f in (out, Path(str(out) + ".progress")):
                                 f.unlink(missing_ok=True)
-                    if a["status"] == "queued" and len(procs) < self.workers and not failed:
+                    if a["status"] == "running" and time.time() - started.get(a["key"], time.time()) > run.get("arm_limit_s", 7200.0):
+                        procs[a["key"]].kill()
+                        failed = failed or "A run took far longer than expected and was stopped. Try a shorter run or fewer planners."
+                    if a["status"] == "queued" and len(procs) < max(1, min(self.workers, run.get("at_once") or self.workers)) and not failed:
                         spec_path = tmp / f"{rid}-{a['key']}.spec.json"
-                        spec_path.write_text(json.dumps(a["spec"]))
+                        full = dict(a["spec"])
+                        if full.get("dataset"):
+                            full["dataset_path"] = str(self.root / "datasets" / f"{full['dataset']}.json")
+                        spec_path.write_text(json.dumps(full))
+                        started[a["key"]] = time.time()
                         procs[a["key"]] = subprocess.Popen([sys.executable, "-m", "app.lab.worker", str(spec_path), str(out)], cwd=str(API_DIR), env=env,
                                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         a["status"] = "running"
+                if failed:
+                    for p in procs.values():
+                        p.kill()
                 if failed and not procs:
                     run["status"], run["error"] = "failed", failed
                 elif not failed and all(a["status"] in ("done", "cached") for a in run["arms"]):

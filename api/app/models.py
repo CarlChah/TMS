@@ -295,7 +295,10 @@ class Stop(Owned, Base):
     window_close: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     planned_arrive: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     planned_depart: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    eta: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    eta: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # the arrival time shown everywhere
+    eta_base: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # the plain estimate, before anything learned from past trips
+    eta_lo: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # likely range (8 arrivals in 10 fall inside), once there is history
+    eta_hi: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     actual_arrive: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     actual_depart: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     dwell_min: Mapped[float] = mapped_column(Float, default=30.0)
@@ -468,6 +471,17 @@ class StoredDataset(Owned, Base):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)  # the dataset dictionary, dates as text
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
     created: Mapped[datetime] = mapped_column(DateTime)
+class LocationAddress(Owned, Base):
+    """The street address and ZIP code of a place a customer added. Kept beside ``location`` so that table is unchanged."""
+
+    __tablename__ = "location_address"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    location_id: Mapped[int] = mapped_column(ForeignKey("location.id"), index=True)
+    street: Mapped[str] = mapped_column(String(120), default="")
+    zip: Mapped[str] = mapped_column(String(10), default="", index=True)
+
+
 class PortalAccess(Owned, Base):
     """A link the carrier has handed out: a customer's way into the portal, or a share link to one shipment.
 
@@ -598,3 +612,51 @@ class Claim(Owned, Base):
     filed_role: Mapped[str] = mapped_column(String(12), default="staff")
     ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time filed
     closed: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class EtaLeg(Owned, Base):
+    """What the carrier saw on one finished leg and dock visit: the raw history arrival times are learned from.
+
+    Only things a real carrier records: where and when the truck left and arrived, the driving minutes its
+    logging device counted, what the plan said the leg would take, and how long the stop took.
+    """
+
+    __tablename__ = "eta_leg"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    trip_kind: Mapped[str] = mapped_column(String(12))
+    stop_kind: Mapped[str] = mapped_column(String(12))
+    place: Mapped[int] = mapped_column(Integer, default=0)  # location id, or minus the terminal id
+    lon: Mapped[float] = mapped_column(Float)
+    lat: Mapped[float] = mapped_column(Float)
+    miles: Mapped[float] = mapped_column(Float, default=0.0)
+    depart: Mapped[datetime] = mapped_column(DateTime)  # when the leg began
+    arrive: Mapped[datetime] = mapped_column(DateTime, index=True)
+    leave: Mapped[datetime] = mapped_column(DateTime)
+    drive_min: Mapped[float] = mapped_column(Float, default=0.0)  # driving minutes on the leg, rests and repairs excluded
+    plan_min: Mapped[float] = mapped_column(Float, default=0.0)  # what the planning speed said the leg would take
+    dwell_plan: Mapped[float] = mapped_column(Float, default=0.0)
+    early_min: Mapped[float] = mapped_column(Float, default=0.0)  # arrived this long before the appointment opened
+    stay_min: Mapped[float] = mapped_column(Float, default=0.0)  # arrival to departure
+
+
+class EtaCheck(Owned, Base):
+    """One arrival time as it was shown, kept so it can be marked against what happened.
+
+    Written before the truck arrives and never changed except to fill in ``actual``, so every row is a forecast
+    of a trip the method had not seen.
+    """
+
+    __tablename__ = "eta_check"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    stop_id: Mapped[int] = mapped_column(Integer, index=True)
+    trip_kind: Mapped[str] = mapped_column(String(12))
+    made: Mapped[datetime] = mapped_column(DateTime)
+    bucket: Mapped[int] = mapped_column(Integer)  # how far ahead the forecast looked (see eta.BUCKETS)
+    base: Mapped[datetime] = mapped_column(DateTime)  # the plain estimate
+    learned: Mapped[datetime] = mapped_column(DateTime)  # the estimate after learning (equal to base while there is no history)
+    lo: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    hi: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    history: Mapped[int] = mapped_column(Integer, default=0)  # finished legs the method had learned from when it made this forecast
+    actual: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)

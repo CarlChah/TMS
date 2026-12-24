@@ -69,7 +69,7 @@ def sample_workbook():
     ds = seed.generate()
     intro = (f"This is the sample carrier, {config.DEMO_COMPANY}, written in the upload format. Use it as a full-size example. Uploading it gives a "
              "close copy of the sample; spot loads are priced at a flat share of the contract rate.")
-    return _xlsx(workbook.write_workbook(ds, intro), "harborline-sample-data.xlsx")
+    return _xlsx(workbook.write_workbook(ds, intro), "gehirntruckop-sample-data.xlsx")
 
 
 async def _body(request: Request) -> bytes:
