@@ -138,6 +138,12 @@ def throttle(key: str, limit: int = 8, per_seconds: float = 300.0) -> None:
         q.append(now)
 
 
+def unthrottle(key: str) -> None:
+    """Forget the tries counted against ``key``, for example when a new PIN is issued."""
+    with _hits_lock:
+        _hits.pop(key, None)
+
+
 def _client(conn: HTTPConnection) -> str:
     fwd = conn.headers.get("x-forwarded-for", "")
     return fwd.split(",")[0].strip() or (conn.client.host if conn.client else "unknown")
@@ -178,6 +184,12 @@ def revoke_user(db: Session, user_id: int) -> None:
     with tenant.system():
         db.execute(delete(M.AuthSession).where(M.AuthSession.user_id == user_id))
     _cache.clear()
+
+
+def revoke_driver(db: Session, driver: M.Driver) -> None:
+    """End every sign-in of a driver's link-only user (a reissued or removed PIN). Call inside the driver's company."""
+    for u in db.scalars(select(M.User).where(M.User.role == "driver", M.User.driver_id == driver.id, M.User.email.is_(None))):
+        revoke_user(db, u.id)
 
 
 def _lookup(token: str) -> Principal | None:

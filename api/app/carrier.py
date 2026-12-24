@@ -75,8 +75,10 @@ def replace_carrier(db: Session, ds: dict, source: str = "sample") -> M.Company:
     if problems:  # checked before anything is deleted
         raise ValueError("; ".join(problems))
     cid = tenant.current()
+    links = _remember_links(db)
     clear_carrier(db, cid)
     co = importer.load_dataset(db, {**ds, "source": source}, company=db.get(M.Company, cid))
+    _restore_links(db, links)
     st = S.sim(db)
     if source == "upload":
         S.log(db, "data_loaded", f"{co.name} loaded from an uploaded workbook: {len(ds['tractors'])} tractors and {len(ds['orders'])} orders "
@@ -85,6 +87,49 @@ def replace_carrier(db: Session, ds: dict, source: str = "sample") -> M.Company:
         S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded: seed {st.seed}.", actor="system")
     db.flush()
     return co
+
+
+def _remember_links(db: Session) -> dict:
+    """Driver and customer rows are recreated by a reload and get new ids. Note which driver or customer each
+    sign-in belongs to by its code, and each driver's phone PIN, so they can be matched up again afterwards."""
+    return {"drivers": {d.id: (d.code, getattr(d, "pin_hash", None), getattr(d, "pin_set", None)) for d in db.scalars(select(M.Driver))},
+            "customers": {c.id: c.code for c in db.scalars(select(M.Customer))}}
+
+
+def _restore_links(db: Session, links: dict) -> None:
+    from . import auth
+
+    drivers = {d.code: d for d in db.scalars(select(M.Driver))}
+    customers = {c.code: c for c in db.scalars(select(M.Customer))}
+    for old_id, (code, pin_hash, pin_set) in links["drivers"].items():
+        d = drivers.get(code)
+        if d is not None and pin_hash and hasattr(d, "pin_hash"):
+            d.pin_hash, d.pin_set = pin_hash, pin_set
+    d_map = {old: drivers[code].id for old, (code, _h, _s) in links["drivers"].items() if code in drivers}
+    c_map = {old: customers[code].id for old, code in links["customers"].items() if code in customers}
+    for u in db.scalars(select(M.User).where(M.User.role.in_(("driver", "customer")))).all():
+        new = d_map.get(u.driver_id) if u.role == "driver" else c_map.get(u.customer_id)
+        link_only = u.email is None
+        if new is None or (link_only and u.role == "customer"):
+            # the driver or customer is gone, or this was a portal link (those are listed with the carrier and go with it)
+            auth.revoke_user(db, u.id)
+            if link_only:
+                db.delete(u)
+            else:
+                u.active, u.driver_id, u.customer_id = False, None, None
+        elif u.role == "driver":
+            u.driver_id = new
+        else:
+            u.customer_id = new
+    for inv in db.scalars(select(M.Invite).where(M.Invite.used_by.is_(None), M.Invite.role.in_(("driver", "customer")))).all():
+        new = d_map.get(inv.driver_id) if inv.role == "driver" else c_map.get(inv.customer_id)
+        if new is None:
+            db.delete(inv)
+        elif inv.role == "driver":
+            inv.driver_id = new
+        else:
+            inv.customer_id = new
+    db.flush()
 
 
 def restart(db: Session, seed_value: int | None = None, want: str | None = None) -> M.Company:

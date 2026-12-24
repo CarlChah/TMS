@@ -400,3 +400,24 @@ def test_live_updates_need_a_sign_in_and_stay_inside_the_company(anon):
             break
         time.sleep(0.05)
     assert not hub.clients
+
+
+def test_a_restart_keeps_driver_and_customer_logins_pointing_at_the_same_people(anon):
+    owner, _ = signup(anon, "ada@example.com")
+    fleet = owner.get("/api/fleet").json()["drivers"]
+    drv = fleet[3]
+    cust = owner.get("/api/meta").json()["customers"][2]
+    d, _ = signup(browser(anon), "driver@example.com", invite=owner.post("/api/team/invites", json={"role": "driver", "driver_id": drv["id"]}).json()["code"])
+    c, _ = signup(browser(anon), "cust@example.com", invite=owner.post("/api/team/invites", json={"role": "customer", "customer_id": cust["id"]}).json()["code"])
+    link = sign_in(browser(anon), owner.post("/api/team/preview", json={"role": "customer", "customer_id": cust["id"]}).json())
+    assert link.get("/api/portal/me").status_code == 200
+    # another company makes rows in between, so the reloaded rows get different ids
+    signup(browser(anon), "bob@example.com", company="Bolt Freight")
+    assert owner.post("/api/sim/reset", json={}).status_code == 200
+    by_code = {x["code"]: x for x in owner.get("/api/fleet").json()["drivers"]}
+    new_cust = [x for x in owner.get("/api/meta").json()["customers"] if x["name"] == cust["name"]][0]
+    assert by_code[drv["code"]]["id"] != drv["id"]
+    assert d.get("/api/auth/me").json()["user"]["driver_id"] == by_code[drv["code"]]["id"]
+    assert c.get("/api/auth/me").json()["user"]["customer_id"] == new_cust["id"]
+    assert c.get("/api/portal/me").json()["customer"]["name"] == cust["name"]
+    assert link.get("/api/portal/me").status_code == 401  # hand-out links end with the carrier they were made for

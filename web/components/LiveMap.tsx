@@ -7,7 +7,9 @@ type Terminal = { code: string; name: string; lon: number; lat: number; kind: st
 export type Overlay = { points: number[][]; color?: string; dashed?: boolean; width?: number };
 type Props = {
   trucks?: Truck[]; signals?: Sig[]; terminals?: Terminal[]; route?: number[][]; overlays?: Overlay[]; markers?: { lon: number; lat: number; label: string; tone?: string }[];
-  selected?: number | null; onSelect?: (t: Truck | null) => void; height?: number | string; focus?: "network" | "northeast"; tickMs?: number; legend?: boolean; fit?: number[][];
+  selected?: number | null; onSelect?: (t: Truck | null) => void; height?: number | string; focus?: "network" | "northeast"; tickMs?: number; legend?: boolean;
+  /** Points the view should frame, such as one trip's road ahead. Re-framed when the set changes. */
+  fit?: number[][];
 };
 
 const COLORS: Record<string, string> = { loaded: "#4b92f1", empty: "#ecebe8", amber: "#fab219", red: "#f29a9a", rest: "#8e8d89", idle: "#5a5a57", down: "#f29a9a" };
@@ -211,22 +213,36 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
 
   // An uploaded carrier can be anywhere in the country: frame its own network instead of the sample's.
   const { meta } = useLive();
-  const fitKey = meta?.source === "upload" ? JSON.stringify(focus === "northeast" && terminals.length ? terminals.map((t) => [t.lon, t.lat]) : meta.bounds) : "";
+  const boundsKey = meta?.source === "upload" ? JSON.stringify(focus === "northeast" && terminals.length ? terminals.map((t) => [t.lon, t.lat]) : meta.bounds) : "";
   useEffect(() => {
-    if (!fitKey || !map.current) return;
-    const v = JSON.parse(fitKey);
+    if (!boundsKey || !map.current) return;
+    const v = JSON.parse(boundsKey);
     if (!v) return;
     const pts: number[][] = v;
     const lons = pts.map((p) => p[0]), lats = pts.map((p) => p[1]);
     const w = Math.min(...lons), e = Math.max(...lons), s = Math.min(...lats), n = Math.max(...lats);
     const pad = Math.max(0.6, (e - w) * 0.08, (n - s) * 0.08);
     map.current.fitBounds([[w - pad, s - pad], [e + pad, n + pad]], { padding: 24, duration: 0 });
-  }, [fitKey, focus]);
+  }, [boundsKey, focus]);
   useEffect(() => { target(trucks); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [trucks]);
   useEffect(() => { draw(cur.current); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selected]);
   const sigKey = signals.map((s) => s.id).join(",");
   const ovKey = (overlays || []).length + ":" + (overlays || []).reduce((a, o) => a + o.points.length, 0) + ":" + (route?.length || 0) + ":" + (route?.[0]?.[0] || 0);
   useEffect(() => { syncStatic(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sigKey, ovKey]);
+
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  const fitKey = fit && fit.length ? `${fit.length}:${fit[0][0].toFixed(1)}:${fit[fit.length - 1][0].toFixed(2)}:${fit[fit.length - 1][1].toFixed(2)}` : "";
+  useEffect(() => {
+    const m = map.current;
+    const pts = fitRef.current;
+    if (!m || !pts || !pts.length) return;
+    const b = new maplibregl.LngLatBounds(pts[0] as [number, number], pts[0] as [number, number]);
+    pts.forEach((p) => b.extend(p as [number, number]));
+    const go = () => m.fitBounds(b, { padding: { top: 90, bottom: 50, left: 80, right: 80 }, maxZoom: 9, duration: 0 });
+    if (m.loaded()) go(); else m.once("load", go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey]);
 
   const termKey = terminals.map((t) => t.code).join(",");
   useEffect(() => {
@@ -256,19 +272,6 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mkKey]);
-
-  // frame the map on a given set of points (one shipment's pickup and delivery, say)
-  const fitPointsKey = (fit || []).map((p) => p[0].toFixed(2) + "," + p[1].toFixed(2)).join("|");
-  useEffect(() => {
-    const m = map.current;
-    if (!m || !fit || fit.length < 2) return;
-    const b = new maplibregl.LngLatBounds(fit[0] as [number, number], fit[0] as [number, number]);
-    fit.forEach((p) => b.extend(p as [number, number]));
-    const go = () => m.fitBounds(b, { padding: { top: 46, bottom: 40, left: 80, right: 96 }, maxZoom: 8.5, duration: 0 });
-    if (ready.current) go();
-    else m.once("load", go);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitPointsKey]);
 
   return (
     <div className="mapwrap" style={{ height }}>
