@@ -1,7 +1,7 @@
 # The what-if lab
 
-The lab replays the sample carrier's two weeks with and without a disruption, and under different
-ways of planning the truckloads. It exists to answer one question honestly: **what is the optimizer
+The lab replays the loaded carrier's freight (the sample carrier, or the company's own uploaded data)
+with and without a disruption, and under different ways of planning the truckloads. It exists to answer one question honestly: **what is the optimizer
 worth when things go wrong?**
 
 ## What a comparison is
@@ -84,12 +84,44 @@ shock hurts every planner alike, or when a simple rule comes out ahead.
 A shock can also raise what partner carriers charge while it lasts, because a storm or a surge makes
 trucks scarce for everyone.
 
+## Running it on a company's own data
+
+A comparison replays whichever carrier the signed-in company has loaded. For an upload, each run
+starts again from the workbook as it was uploaded (its trucks, drivers, orders and business rules),
+not from the live screens, so the planners are compared on the same starting point and nothing live
+changes. The shocks follow the company's own map: storms, closures and dock congestion are offered
+at its twelve largest terminals, the closure is the interstate nearest each terminal, and the
+number of trucks that can be parked is capped at 60% of its long-haul fleet. The replay can be
+shorter than the data (2, 7, 14 or 28 days, or all of it); a shorter one keeps the orders picked up
+inside those days.
+
+## What a run costs
+
+One run is one process that simulates every day of the replay. Measured on one full processor
+core: the 62-truck sample takes about 13 seconds per simulated day and 160 MB; the 198-truck
+national sample about 30 seconds and 220 MB. The lab estimates from that
+(`0.18 s x trucks + 0.05 s x orders per day`, for each simulated day, divided by the processor share
+it has) and shows the estimate before a comparison starts. An upload at the limit of 250 trucks and
+5,000 orders over two weeks comes to about 17 minutes a run, so about 35 minutes for the smallest
+comparison on four cores and 70 on two. That largest size is an estimate from the two measured sizes, not a measurement.
+
+The server protects itself:
+
+- It reads its processor share and memory from the container's limits (or from `TMS_LAB_CORES` and
+  `TMS_LAB_MEMORY_MB`). With less than 600 MB it offers the saved examples only, because a run
+  beside the live app would exhaust the memory. This is the case on a free hosting instance.
+- It never starts more runs at once than fit in memory, and declines a comparison estimated to take
+  longer than `TMS_LAB_MAX_MINUTES` (120 by default), saying how to make it smaller.
+- A run that takes six times its estimate (at least 30 minutes) is stopped.
+- Each company can have two comparisons waiting at a time.
+- `TMS_LAB_RUNS=off` switches new comparisons off whatever the machine; `on` skips the memory check.
+
 ## What it leaves out
 
 - Partner carriers are not slowed by the storm or the closure. Their price can rise; their transit time does not.
 - Customers do not cancel or rebook when service slips, and a late delivery costs nothing in dollars. Service is reported beside margin, not folded into it.
 - Prices already quoted do not follow the diesel price. A real fuel surcharge would pass part of a spike to the customer.
-- The lab runs the sample carrier from its seed. It does not yet run on uploaded company data.
+- The saved examples are the sample carrier's. A company's own comparisons are made on the machine the app runs on, and a small hosted instance declines them (see below).
 - Margin counts freight delivered inside the 16 days. The "orders still open at the end" row shows what was left.
 
 ## API
