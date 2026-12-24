@@ -176,7 +176,13 @@ def run_ftl(db: Session, objective: dict | None = None, overrides: dict | None =
     prob = build_ftl(db, (overrides or {}).get("horizon_hours"), speed_policy=policy)
     spec = ObjectiveSpec.from_dict(objective or S.setting(db, "objective"))
     settings = ftl_settings(db, overrides)
-    sol = solve_ftl(prob["trucks"], prob["loads"], dist, spec, prob["cost"], settings)
+    rule = S.setting(db, "ftl_policy") if actor == "autopilot" else "optimizer"
+    if rule == "out_and_back":
+        sol = solve_baseline(prob["trucks"], prob["loads"], dist, prob["cost"], settings)
+    elif rule == "greedy":
+        sol = solve_baseline(prob["trucks"], prob["loads"], dist, prob["cost"], settings, return_home=False, spot="homeward")
+    else:
+        sol = solve_ftl(prob["trucks"], prob["loads"], dist, spec, prob["cost"], settings)
     base = solve_baseline(prob["trucks"], prob["loads"], dist, prob["cost"], settings)["kpis"] if with_baseline else {}
     sol["truck_meta"], sol["load_meta"] = prob["truck_meta"], prob["load_meta"]
     sol["t0"] = prob["now"].isoformat()
@@ -270,7 +276,7 @@ def broker_quote(db: Session, o: M.Order) -> dict:
     """
     rng = random.Random(S.sim(db).seed * 104729 + o.id)
     now = S.now(db)
-    buy = round(o.revenue * rng.uniform(0.85, 1.08), 2)
+    buy = round(o.revenue * rng.uniform(0.85, 1.08) * (1.0 + float(S.setting(db, "broker_markup_pct") or 0.0) / 100.0), 2)
     pickup = max(now + timedelta(hours=3), o.pickup_open)
     drive_h = o.miles / 50.0
     transit_h = drive_h + 10.0 * int(drive_h // 11.0) + 3.0  # ten hours of rest after each eleven of driving, plus dock time

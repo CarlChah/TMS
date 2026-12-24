@@ -5,3 +5,4 @@ web
 .git
 **/.pytest_cache
 **/*.egg-info
+**/.lab

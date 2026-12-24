@@ -50,6 +50,9 @@ app = FastAPI(title="Harborline TMS", version="1.0.0", lifespan=lifespan,
               description="Transportation management for an asset-owned carrier: orders, planning, dispatch, live operations and billing.")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 get_db = dbm.get_db
+from .lab.routes import router as lab_router  # noqa: E402
+
+app.include_router(lab_router)
 
 
 @app.exception_handler(ValueError)
@@ -205,6 +208,12 @@ def sim_settings(body: dict = Body(...)):
                 bad(f"Unknown setting {k}.")
             if k == "speed_policy" and v not in S.SPEED_POLICY:
                 bad("Speed policy is eco, standard or fast.")
+            if k == "ftl_policy" and v not in ("optimizer", "out_and_back", "greedy"):
+                bad("Truckload planning is optimizer, out_and_back or greedy.")
+            if k == "broker_markup_pct":
+                v = float(v)
+                if not 0 <= v <= 300:
+                    bad("Partner markup is between 0 and 300 percent.")
             if k == "objective":
                 from tms_optimizer import ObjectiveSpec
                 try:

@@ -7,7 +7,7 @@ import { useLive } from "@/lib/live";
 import { Term } from "./ui";
 
 const LINKS = [
-  ["/", "Control tower"], ["/dispatch", "Dispatch board"], ["/orders", "Orders"], ["/planning", "Planning"], ["/ltl", "LTL network"],
+  ["/", "Control tower"], ["/dispatch", "Dispatch board"], ["/orders", "Orders"], ["/planning", "Planning"], ["/whatif", "What-if lab"], ["/ltl", "LTL network"],
   ["/fleet", "Fleet and drivers"], ["/service", "Service"], ["/finance", "Finance and emissions"], ["/learn", "How it works"],
 ];
 const SPEEDS = [1, 30, 60, 180, 600, 1800];

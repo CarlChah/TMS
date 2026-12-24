@@ -22,6 +22,7 @@ realistic made-up data with one command.
 | **Dispatch board** | One row per truck, one block per trip. Drag a load onto a truck; the board checks driver hours and the pickup window |
 | **Orders** | Quote, book, track and cancel loads. Each order shows its price line by line, its trips and its full history |
 | **Planning** | The optimizer. Choose what "best" means (dollars, emissions, service, empty miles, driver home time), solve, compare scenarios, trace trade-off curves, commit |
+| **What-if lab** | Pick a shock (storm, highway closure, trucks out of service, demand surge, diesel spike, breakdown wave, dock congestion) and replay the same two weeks with and without it, under the optimizer and under a manual rule |
 | **LTL network** | Six terminals in the Northeast. City routes by day, trailers between terminals overnight, small lanes combined through the Boston hub |
 | **Fleet** | Tractors, trailers, drivers, legal driving hours left, maintenance due |
 | **Service** | On-time performance by customer, lane and terminal, and the cause of every late order |
@@ -100,6 +101,23 @@ The database is the single source of truth and the simulation advances it in fiv
 - **Real driver hours**: 11 hours driving, 14-hour day, 30-minute break, 10 hours rest, and 70 hours on duty counted over a rolling eight days from a daily log.
 - **Speed policy**: tell the fleet to cruise eco, standard or fast. Slower trucks burn about 7% less fuel and CO2 per mile but spend more driver hours, so the emissions goal has a real lever to pull.
 
+## The what-if lab
+
+The lab answers one question: what is the optimizer worth when things go wrong? It replays the sample
+fortnight several times in the background, each in its own process and database, and compares them.
+
+- **Fair by construction.** Every run has the same orders, fleet and drivers. Background weather, rush
+  hours, crashes, breakdowns and slow docks are drawn from the seed before any truck moves, so every
+  planner faces the same ones. The only differences are the shock and who plans the truckloads.
+- **Three planners.** The optimizer; the out-and-back rule the Planning screen uses as its yardstick; and a
+  sharper nearest-truck dispatcher that waits for a return load.
+- **Honest about chance.** A gap is coloured only when it is larger than a different draw of luck could
+  produce. Run three worlds and a gap counts only if every world agrees on its direction. Where the
+  optimizer gains little, or a simple rule comes out ahead, the screen says so.
+
+Saved examples for each shock ship with the code, so the screen has results before the first run.
+A fresh comparison takes roughly four minutes per batch of runs. [How it works and what it leaves out](docs/what-if.md).
+
 ## Layout
 
 ```
@@ -128,6 +146,8 @@ make test
 | `TMS_SEED` | `7` | Seed for the sample carrier |
 | `TMS_SIM_START` | `2027-01-11T04:00:00` | First morning of the demo, a Monday, in network (US Eastern) time |
 | `TMS_AUTOSTART` | `1` | Start the clock when the API starts |
+| `TMS_LAB_DIR` | `api/.lab` | Where what-if results are kept |
+| `TMS_LAB_WORKERS` | CPU cores minus one, at most 4 | How many what-if runs go at once |
 | `NEXT_PUBLIC_API_URL` | same host, port 8000 | Where the web app finds the API |
 
 ## What comes next
