@@ -17,9 +17,8 @@ export default function EtaAccuracy() {
   const better = (r: any) => (r.learned_mae < r.base_mae - 0.05 ? { color: "#b6f0cb" } : r.learned_mae > r.base_mae + 0.05 ? { color: "var(--warn2)" } : undefined);
   return (
     <div className="panel" style={{ marginTop: 14 }} id="arrival-times">
-      <div className="ph">
+      <div className="ph" style={{ flexWrap: "wrap" }}>
         <h3>How good are the arrival times?</h3>
-        <span className="grow" />
         <div className="seg" role="group" aria-label="Arrival time method">
           <button className={on ? "on" : ""} onClick={() => !on && toggle()}>Learn from past trips</button>
           <button className={!on ? "on" : ""} onClick={() => on && toggle()}>Plain estimate only</button>
@@ -47,7 +46,7 @@ export default function EtaAccuracy() {
               <Tile label="Misses over 2 hours" value={num(all.learned_over_2h)} sub={`plain estimate: ${num(all.base_over_2h)}`} />
               <Tile label="Arrivals inside the range" value={all.inside_pct == null ? "n/a" : num(all.inside_pct, 0)} unit={all.inside_pct == null ? "" : "%"} sub={all.inside_pct == null ? "not enough history yet" : `aim: ${num(data.score.cover_target_pct, 0)}% · ${hrs(all.width_min)} wide on average`} />
             </div>
-            <div className="grid g2">
+            <div className="etacols">
               <div>
                 <div className="eyebrow" style={{ marginBottom: 6 }}>By how far ahead the forecast looked</div>
                 <div className="scroll">

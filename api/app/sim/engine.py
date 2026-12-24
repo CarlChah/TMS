@@ -408,8 +408,8 @@ class Engine:
                     continue
                 route = self._route(trip, stt, stop)
                 stt["leg_miles"] = route["miles"]
-                if self.learning and (stt.get("obs") or {}).get("leg") != stt["leg"]:
-                    self._leg_begins(trip, stt, stop, t, c)
+                if self.learning and (stt.get("obs") or {}).get("leg") != stt["leg"] and stt["progress"] < 0.5 and not stt.get("ver"):
+                    self._leg_begins(trip, stt, stop, t, c)  # a leg already under way, or one rerouted part-way, is not a clean record
                 lon, lat, eid, heading = point_at(route, stt["progress"])
                 mph, f, cause = self.speed(trip, eid, lon, lat, c)
                 can = min(left, clock.drive_left(), 5.0)
@@ -740,7 +740,7 @@ class Engine:
     def _leg_ends(self, db: Session, trip: M.Trip, stop: M.Stop, stt: dict, t: datetime) -> None:
         """The truck has left a stop: keep what the carrier saw of the leg into it and the time spent there."""
         obs = stt.pop("obs", None)
-        if not self.learning or not obs or obs.get("leg") != stt.get("leg") or "drive" not in obs or stop.actual_arrive is None:
+        if not self.learning or not obs or obs.get("leg") != stt.get("leg") or "drive" not in obs or stop.actual_arrive is None or stt.get("ver"):
             return
         early = _min(stop.window_open, stop.actual_arrive) if stop.window_open and stop.kind in ("pickup", "delivery") else 0.0
         db.add(M.EtaLeg(trip_kind=trip.kind, stop_kind=stop.kind, place=stop.location_id or -(stop.terminal_id or 0), lon=stop.lon, lat=stop.lat,

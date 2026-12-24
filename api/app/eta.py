@@ -194,11 +194,17 @@ class Model:
             if abs(v - 1) >= 0.02:
                 what = {"pickup": "pickups", "delivery": "deliveries", "terminal": "terminal stops", "relocate": "yard stops"}.get(sk, sk)
                 add(abs(v - 1) * r.exp, f"{KIND_LABELS.get(kind, kind)} {what} take {word(v)} at the dock.", r.n, v, "dock time")
-        for (kind, eb), r in self.wait.items():
-            share = self.wait_share(kind, (EARLY[eb - 1] if eb else 5) + 1, 1.0 if kind == "ftl" else 0.0)
-            if r.n >= 8 and kind != "ftl" and share >= 0.5:
-                lo = EARLY[eb - 1] if eb else 5
-                add(share * r.exp, f"{KIND_LABELS.get(kind, kind)} trucks arriving more than {lo} minutes early wait for the appointment ({share * 100:.0f}% of the early time).", r.n, share, "waiting")
+        for kind in sorted({k for k, _ in self.wait}):
+            if kind == "ftl":
+                continue  # truckload docks hold to the appointment already in the plain estimate
+            hit = [(eb, r) for (k, eb), r in sorted(self.wait.items()) if k == kind and r.n >= 8
+                   and self.wait_share(kind, (EARLY[eb - 1] if eb else 5) + 1, 0.0) >= 0.5]
+            if hit:
+                eb = hit[0][0]
+                n, act, exp = sum(r.n for _, r in hit), sum(r.act for _, r in hit), sum(r.exp for _, r in hit)
+                share = max(0.0, min(1.0, act / exp)) if exp else 0.0
+                add(act, f"{KIND_LABELS.get(kind, kind)} trucks that arrive more than {EARLY[eb - 1] if eb else 5} minutes early wait for the appointment "
+                         f"(about {share * 100:.0f}% of the early time).", n, share, "waiting")
         out.sort(key=lambda x: -x["weight"])
         for o in out:
             del o["weight"]
