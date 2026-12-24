@@ -220,6 +220,11 @@ def _detail(db: Session, o: M.Order, private: bool) -> dict:
             d.pop(k, None)
         return d
     d["lines"] = [{"label": l["label"], "amount": l["amount"]} for l in (o.rate or {}).get("lines", [])]
+    # extra charges the carrier has approved but not yet invoiced: shown now, so the invoice is no surprise
+    extras = db.scalars(select(M.OrderCharge).where(M.OrderCharge.order_id == o.id, M.OrderCharge.status == "approved").order_by(M.OrderCharge.id)).all()
+    if extras:
+        d["lines"] += [{"label": c.label, "amount": round(c.amount, 2)} for c in extras]
+        d["price"] = round(d["price"] + sum(c.amount for c in extras), 2)
     inv = db.scalars(select(M.Invoice).where(M.Invoice.order_id == o.id)).first()
     d["invoice"] = _invoice(inv, o) if inv else None
     d["co2_kg"] = round(o.co2_kg, 1) if o.co2_kg else None

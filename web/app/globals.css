@@ -289,3 +289,8 @@ input[type=email]{height:36px;padding:0 10px;border:1px solid var(--line2);borde
   .paper{max-width:none;border-radius:0;padding:0}
   .noprint{display:none!important}
 }
+/* paperwork, charges and stored files */
+.linklike{background:none;border:0;padding:0;cursor:pointer;color:#cfe1fb;text-align:left;text-decoration:underline;text-decoration-color:rgba(75,146,241,.5);text-underline-offset:3px;overflow-wrap:anywhere}
+.linklike:hover{color:#fff;text-decoration-color:#fff}
+.btn.on{background:rgba(75,146,241,.16);border-color:rgba(75,146,241,.6);color:#cfe1fb}
+[data-paperwork] td,[data-shipment-documents] td{vertical-align:top}

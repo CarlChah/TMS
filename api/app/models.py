@@ -503,3 +503,98 @@ class Quote(Owned, Base):
     chosen: Mapped[str] = mapped_column(String(24), default="")
     order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)
     reference: Mapped[str] = mapped_column(String(40), default="")  # the customer's own PO or reference number
+
+
+class OrderFile(Owned, Base):
+    """A document kept with an order: a signed bill of lading, a delivery receipt, a photo, a lumper receipt.
+
+    This row is the label on the folder. The bytes are held by ``storage`` under ``blob_key``.
+    """
+
+    __tablename__ = "order_file"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="other")  # see paperwork.FILE_KINDS
+    filename: Mapped[str] = mapped_column(String(200))
+    content_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    blob_key: Mapped[str] = mapped_column(String(80), index=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    uploaded_by: Mapped[str] = mapped_column(String(120), default="")  # a name, for the list
+    uploaded_role: Mapped[str] = mapped_column(String(12), default="staff")  # staff | customer | driver
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer_visible: Mapped[bool] = mapped_column(Boolean, default=False)  # may the order's customer open it
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time, like the rest of the order's history
+    created: Mapped[datetime] = mapped_column(DateTime)  # real time, UTC
+
+
+class FileBlob(Owned, Base):
+    """The bytes of a stored file, when files are kept in the database (see storage.py)."""
+
+    __tablename__ = "file_blob"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class OrderCharge(Owned, Base):
+    """An extra charge on an order, beyond the quoted price: detention, a lumper fee, a redelivery.
+
+    pending: recorded, waiting for someone to approve it. approved: will go on the invoice.
+    invoiced: on an invoice (``invoice_id``). void: withdrawn.
+    """
+
+    __tablename__ = "order_charge"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    code: Mapped[str] = mapped_column(String(24))  # see paperwork.CHARGE_TYPES
+    label: Mapped[str] = mapped_column(String(160))
+    quantity: Mapped[float] = mapped_column(Float, default=1.0)
+    unit: Mapped[str] = mapped_column(String(12), default="flat")  # flat | hour | day | each
+    rate: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    source: Mapped[str] = mapped_column(String(12), default="manual")  # manual | upload
+    note: Mapped[str] = mapped_column(String(300), default="")
+    file_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the receipt that backs it, if one was attached
+    invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    decided_by: Mapped[str] = mapped_column(String(120), default="")
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time
+
+
+class Paperwork(Owned, Base):
+    """What the paper says about an order, typed in or uploaded: the reference numbers and what the receiver signed for."""
+
+    __tablename__ = "paperwork"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)  # see paperwork.PAPER_FIELDS
+    updated_by: Mapped[str] = mapped_column(String(120), default="")
+    ts: Mapped[datetime] = mapped_column(DateTime)  # network time of the last change
+
+
+class Claim(Owned, Base):
+    """A customer's request to be paid for freight that arrived damaged, short or not at all."""
+
+    __tablename__ = "claim"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # damage | shortage | loss | delay
+    description: Mapped[str] = mapped_column(Text, default="")
+    amount_claimed: Mapped[float] = mapped_column(Float, default=0.0)
+    amount_settled: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | approved | denied | paid
+    resolution: Mapped[str] = mapped_column(String(300), default="")
+    filed_by: Mapped[str] = mapped_column(String(120), default="")
+    filed_role: Mapped[str] = mapped_column(String(12), default="staff")
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time filed
+    closed: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

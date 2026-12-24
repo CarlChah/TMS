@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { BillOfLading, InvoiceSheet, Paper, ProofOfDelivery } from "@/components/Paper";
+import { ShipmentDocuments } from "@/components/Paperwork";
 import { useMe } from "@/components/PortalShell";
 import Tracking from "@/components/Tracking";
 import { fmtT, money, num } from "@/lib/api";
@@ -71,6 +72,7 @@ export default function Shipment() {
           </div>
         </div>
       </div>
+      <ShipmentDocuments shipmentId={id} onChange={reload} />
       {doc === "bol" && <Paper title={`Bill of lading ${s.number}`} onClose={() => setDoc("")}><BillOfLading s={s} carrier={me?.carrier || ""} customer={me?.customer.name || ""} /></Paper>}
       {doc === "pod" && <Paper title={`Proof of delivery ${s.number}`} onClose={() => setDoc("")}><ProofOfDelivery s={s} carrier={me?.carrier || ""} /></Paper>}
       {doc === "inv" && s.invoice && <Paper title={`Invoice ${s.invoice.number}`} onClose={() => setDoc("")}><InvoiceSheet inv={{ ...s.invoice, order: s.number, lane: `${s.origin.city}, ${s.origin.state} to ${s.dest.city}, ${s.dest.state}` }} carrier={me?.carrier || ""} customer={me?.customer.name || ""} terms={me?.customer.terms_days} /></Paper>}

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer import GOALS
 from tms_optimizer.model_docs import catalog
 
-from . import analytics, auth, billing, carrier, config, importer, planning, portal, tenant
+from . import analytics, auth, billing, carrier, config, importer, paperwork, planning, portal, tenant
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -64,7 +64,7 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_meth
 app.include_router(auth.router)
 get_db = dbm.get_db
 app.include_router(data_router)
-for _r in (portal.router, portal.public, portal.admin):
+for _r in (portal.router, portal.public, portal.admin, paperwork.router, paperwork.customer):
     app.include_router(_r)
 
 from . import driver_api  # noqa: E402
