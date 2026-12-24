@@ -8,10 +8,38 @@ export function apiBase(): string {
   return `${window.location.protocol}//${window.location.hostname}:8000`;
 }
 
+const TOKEN_KEY = "tms_token";
+export function getToken(): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+export function setToken(token: string | null) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {}
+  window.dispatchEvent(new Event("tms-auth"));
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function api<T = any>(path: string, opts?: { method?: string; body?: any }): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts?.body !== undefined) headers["Content-Type"] = "application/json";
+  const token = getToken();
+  if (token) headers["Authorization"] = "Bearer " + token;
   const res = await fetch(apiBase() + path, {
     method: opts?.method || (opts?.body !== undefined ? "POST" : "GET"),
-    headers: opts?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers,
     body: opts?.body !== undefined ? JSON.stringify(opts.body) : undefined,
     cache: "no-store",
   });
@@ -21,7 +49,9 @@ export async function api<T = any>(path: string, opts?: { method?: string; body?
       const j = await res.json();
       if (typeof j?.detail === "string") msg = j.detail;
     } catch {}
-    throw new Error(msg);
+    // A sign-in that has ended sends the person back to the sign-in page (see lib/auth.tsx).
+    if (res.status === 401 && token && getToken() === token && !path.startsWith("/api/auth/")) setToken(null);
+    throw new ApiError(msg, res.status);
   }
   return res.json();
 }

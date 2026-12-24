@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, apiBase } from "./api";
+import { api, apiBase, getToken } from "./api";
 
 export type Truck = {
   id: number; unit: string; lon: number; lat: number; heading: number; status: string; role: string; phase: string | null;
@@ -15,7 +15,12 @@ type Live = {
   control: (b: { running?: boolean; speed?: number }) => Promise<void>; setSetting: (b: any) => Promise<void>; refresh: () => void;
   toast: (msg: string, bad?: boolean) => void; tip: (term: string) => string;
 };
-const Ctx = createContext<Live>(null as any);
+// Outside the carrier's screens (sign-in, driver and customer pages) there is no live feed; these are harmless stand-ins.
+const NONE: Live = {
+  sim: null, trucks: [], signals: [], openAlerts: 0, events: [], connected: false, tickAt: 0, meta: null,
+  control: async () => {}, setSetting: async () => {}, refresh: () => {}, toast: () => {}, tip: () => "",
+};
+const Ctx = createContext<Live>(NONE);
 export const useLive = () => useContext(Ctx);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
@@ -61,6 +66,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       ws.onopen = () => {
+        ws?.send(JSON.stringify({ token: getToken() }));
         setConnected(true);
         refresh();
         api("/api/meta").then(setMeta).catch(() => {});

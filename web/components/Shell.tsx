@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { api, fmtT } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useLive } from "@/lib/live";
 import { Term } from "./ui";
 
@@ -15,9 +16,10 @@ const SPEEDS = [1, 30, 60, 180, 600, 1800];
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { sim, connected, control, setSetting, openAlerts, refresh, toast } = useLive();
+  const { me, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const reset = async () => {
-    if (!window.confirm("Restart the sample carrier from its first morning? Everything that happened in this run is cleared.")) return;
+    if (!window.confirm("Restart your carrier from its first morning? Everything that happened in this run is cleared. Your account and team stay.")) return;
     setBusy(true);
     try {
       await api("/api/sim/reset", { body: { running: false } });
@@ -58,6 +60,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
         </nav>
+        <span className="grow" />
+        <div className="acct">
+          <span className="who" title={me?.user.email || "Guest demo"}>
+            <b>{me?.company.guest ? "Guest demo" : me?.company.name}</b>
+            <small>{me?.company.guest ? "not saved to an account" : me?.user.name}</small>
+          </span>
+          {me?.company.guest
+            ? <Link href="/signin?mode=create" className="pill sm cta" title="Create an account and keep everything in this demo">Save to an account</Link>
+            : <Link href="/team" className="pill sm" aria-current={path === "/team" ? "page" : undefined}>Team</Link>}
+          <button className="pill sm" onClick={() => signOut()}>{me?.company.guest ? "Leave" : "Sign out"}</button>
+        </div>
       </header>
       <div className="simbar" role="region" aria-label="Simulation clock">
         <div className="clock">
