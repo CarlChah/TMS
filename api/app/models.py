@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .db import Base
+from .db import Base, Owned
 
 
 def _id() -> Mapped[int]:
@@ -18,7 +18,7 @@ def _id() -> Mapped[int]:
 
 
 def _co() -> Mapped[int]:
-    return mapped_column(Integer, ForeignKey("company.id"), index=True, default=1)
+    return mapped_column(Integer, ForeignKey("company.id"), index=True)
 
 
 class Company(Base):
@@ -26,9 +26,61 @@ class Company(Base):
     id: Mapped[int] = _id()
     name: Mapped[str] = mapped_column(String(120))
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    public_id: Mapped[str] = mapped_column(String(24), unique=True, index=True)  # safe to put in a link; the numeric id is not shown
+    account_name: Mapped[str] = mapped_column(String(120), default="")  # what the people who signed up call their company
+    kind: Mapped[str] = mapped_column(String(12), default="account")  # account | guest (a temporary try-out, removed when idle)
+    created: Mapped[datetime] = mapped_column(DateTime)  # real time, UTC
+    last_seen: Mapped[datetime] = mapped_column(DateTime)  # real time, UTC
 
 
-class Terminal(Base):
+class User(Owned, Base):
+    """Someone who can sign in. Staff run the carrier; a driver or a customer sees only their own work."""
+
+    __tablename__ = "user"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True, nullable=True)  # lower case; none for link-only access
+    name: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(12), default="dispatcher")  # owner | dispatcher | driver | customer
+    driver_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created: Mapped[datetime] = mapped_column(DateTime)
+    last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AuthSession(Base):
+    """A signed-in browser. Only a hash of the token is kept, so a copy of the database cannot be used to sign in."""
+
+    __tablename__ = "auth_session"
+    id: Mapped[int] = _id()
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("company.id"), index=True)
+    label: Mapped[str] = mapped_column(String(80), default="")
+    created: Mapped[datetime] = mapped_column(DateTime)
+    expires: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Invite(Owned, Base):
+    """A link that lets one person join a company in a given role."""
+
+    __tablename__ = "invite"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    role: Mapped[str] = mapped_column(String(12))
+    driver_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created: Mapped[datetime] = mapped_column(DateTime)
+    expires: Mapped[datetime] = mapped_column(DateTime)
+    used_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Terminal(Owned, Base):
     __tablename__ = "terminal"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -43,7 +95,7 @@ class Terminal(Base):
     doors: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class Customer(Base):
+class Customer(Owned, Base):
     __tablename__ = "customer"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -54,7 +106,7 @@ class Customer(Base):
     terms_days: Mapped[int] = mapped_column(Integer, default=30)
 
 
-class Location(Base):
+class Location(Owned, Base):
     __tablename__ = "location"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -73,7 +125,7 @@ class Location(Base):
     terminal_id: Mapped[int | None] = mapped_column(ForeignKey("terminal.id"), nullable=True)  # nearest LTL terminal
 
 
-class Tractor(Base):
+class Tractor(Owned, Base):
     __tablename__ = "tractor"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -100,7 +152,7 @@ class Tractor(Base):
     gallons: Mapped[float] = mapped_column(Float, default=0.0)
 
 
-class Trailer(Base):
+class Trailer(Owned, Base):
     __tablename__ = "trailer"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -113,7 +165,7 @@ class Trailer(Base):
     year: Mapped[int] = mapped_column(Integer, default=2021)
 
 
-class Driver(Base):
+class Driver(Owned, Base):
     __tablename__ = "driver"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -133,9 +185,14 @@ class Driver(Base):
     left_home: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     miles: Mapped[float] = mapped_column(Float, default=0.0)
     earnings: Mapped[float] = mapped_column(Float, default=0.0)
+    # phone access: a PIN the dispatcher issues, and whether the driver confirms stops by hand
+    pin_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    pin_set: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # real time, UTC
+    phone_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # real time, UTC
+    hands_on: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class Order(Base):
+class Order(Owned, Base):
     __tablename__ = "orders"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -185,7 +242,7 @@ class Order(Base):
     dest: Mapped[Location] = relationship(foreign_keys=[dest_id], lazy="joined")
 
 
-class Trip(Base):
+class Trip(Owned, Base):
     __tablename__ = "trip"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -220,7 +277,7 @@ class Trip(Base):
     stops: Mapped[list["Stop"]] = relationship(back_populates="trip", order_by="Stop.seq", cascade="all, delete-orphan", lazy="selectin")
 
 
-class Stop(Base):
+class Stop(Owned, Base):
     __tablename__ = "stop"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -253,7 +310,7 @@ class Stop(Base):
     trip: Mapped[Trip] = relationship(back_populates="stops")
 
 
-class Event(Base):
+class Event(Owned, Base):
     """The audit trail: every status change, plan change and manual override."""
 
     __tablename__ = "event"
@@ -271,7 +328,7 @@ class Event(Base):
 Index("ix_event_entity", Event.entity, Event.entity_id)
 
 
-class Signal(Base):
+class Signal(Owned, Base):
     """An outside condition: traffic, weather, a closure, a breakdown, a dock delay."""
 
     __tablename__ = "signal"
@@ -291,7 +348,7 @@ class Signal(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
-class Alert(Base):
+class Alert(Owned, Base):
     __tablename__ = "alert"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -307,7 +364,7 @@ class Alert(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class Plan(Base):
+class Plan(Owned, Base):
     """One optimizer run, kept so plans can be compared side by side."""
 
     __tablename__ = "plan"
@@ -325,7 +382,7 @@ class Plan(Base):
     actor: Mapped[str] = mapped_column(String(24), default="dispatcher")
 
 
-class Invoice(Base):
+class Invoice(Owned, Base):
     __tablename__ = "invoice"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -339,7 +396,7 @@ class Invoice(Base):
     status: Mapped[str] = mapped_column(String(12), default="issued")  # issued | paid
 
 
-class Settlement(Base):
+class Settlement(Owned, Base):
     """Driver pay for one trip."""
 
     __tablename__ = "settlement"
@@ -354,7 +411,40 @@ class Settlement(Base):
     amount: Mapped[float] = mapped_column(Float, default=0.0)
 
 
-class SimState(Base):
+class Message(Owned, Base):
+    """One line of the conversation between a driver and the dispatch office."""
+
+    __tablename__ = "message"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    driver_id: Mapped[int] = mapped_column(ForeignKey("driver.id"), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # simulation time
+    sender: Mapped[str] = mapped_column(String(10))  # driver | dispatch
+    kind: Mapped[str] = mapped_column(String(12), default="chat")  # chat | report
+    body: Mapped[str] = mapped_column(Text)
+    trip_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    read: Mapped[bool] = mapped_column(Boolean, default=False)  # seen by the other side
+    uid: Mapped[str] = mapped_column(String(40), default="", index=True)  # set by the phone, so a resend is not stored twice
+
+
+class Document(Owned, Base):
+    """A picture a driver captured: a signature, freight on the dock, a bill of lading, damage."""
+
+    __tablename__ = "document"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    driver_id: Mapped[int | None] = mapped_column(ForeignKey("driver.id"), nullable=True, index=True)
+    trip_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    stop_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    order_ids: Mapped[list] = mapped_column(JSON, default=list)
+    kind: Mapped[str] = mapped_column(String(16))  # signature | photo
+    mime: Mapped[str] = mapped_column(String(40))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    ts: Mapped[datetime] = mapped_column(DateTime)  # simulation time
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
+
+class SimState(Owned, Base):
     __tablename__ = "sim_state"
     id: Mapped[int] = _id()
     company_id: Mapped[int] = _co()
@@ -365,3 +455,146 @@ class SimState(Base):
     seed: Mapped[int] = mapped_column(Integer, default=7)
     settings: Mapped[dict] = mapped_column(JSON, default=dict)  # autopilot, objective, random signals ...
     counters: Mapped[dict] = mapped_column(JSON, default=dict)  # numbering and scheduler marks
+
+
+class StoredDataset(Owned, Base):
+    """A carrier's uploaded data, kept whole so a restart can load it again. One row per company."""
+
+    __tablename__ = "dataset"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    name: Mapped[str] = mapped_column(String(120))  # the carrier's name in the file
+    filename: Mapped[str] = mapped_column(String(200), default="")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)  # the dataset dictionary, dates as text
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    created: Mapped[datetime] = mapped_column(DateTime)
+class PortalAccess(Owned, Base):
+    """A link the carrier has handed out: a customer's way into the portal, or a share link to one shipment.
+
+    Only a hash of the key is kept, so a copy of the database does not open anybody's freight.
+    """
+
+    __tablename__ = "portal_access"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)  # set: the link shows this one shipment
+    kind: Mapped[str] = mapped_column(String(12), default="customer")  # customer | shipment
+    token_hash: Mapped[str] = mapped_column(String(64), index=True, default="")  # shipment links: SHA-256 of the code
+    session_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # customer links: the sign-in session to revoke
+    label: Mapped[str] = mapped_column(String(80), default="")
+    created: Mapped[datetime] = mapped_column(DateTime)  # real time, UTC
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Quote(Owned, Base):
+    """A price a customer asked for. It holds for a while and can be booked as it stands."""
+
+    __tablename__ = "quote"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    created: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time
+    expires: Mapped[datetime] = mapped_column(DateTime)
+    inputs: Mapped[dict] = mapped_column(JSON, default=dict)
+    options: Mapped[list] = mapped_column(JSON, default=list)  # one priced option per mode and service level
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | booked
+    chosen: Mapped[str] = mapped_column(String(24), default="")
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)
+    reference: Mapped[str] = mapped_column(String(40), default="")  # the customer's own PO or reference number
+
+
+class OrderFile(Owned, Base):
+    """A document kept with an order: a signed bill of lading, a delivery receipt, a photo, a lumper receipt.
+
+    This row is the label on the folder. The bytes are held by ``storage`` under ``blob_key``.
+    """
+
+    __tablename__ = "order_file"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="other")  # see paperwork.FILE_KINDS
+    filename: Mapped[str] = mapped_column(String(200))
+    content_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    blob_key: Mapped[str] = mapped_column(String(80), index=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    uploaded_by: Mapped[str] = mapped_column(String(120), default="")  # a name, for the list
+    uploaded_role: Mapped[str] = mapped_column(String(12), default="staff")  # staff | customer | driver
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer_visible: Mapped[bool] = mapped_column(Boolean, default=False)  # may the order's customer open it
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time, like the rest of the order's history
+    created: Mapped[datetime] = mapped_column(DateTime)  # real time, UTC
+
+
+class FileBlob(Owned, Base):
+    """The bytes of a stored file, when files are kept in the database (see storage.py)."""
+
+    __tablename__ = "file_blob"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class OrderCharge(Owned, Base):
+    """An extra charge on an order, beyond the quoted price: detention, a lumper fee, a redelivery.
+
+    pending: recorded, waiting for someone to approve it. approved: will go on the invoice.
+    invoiced: on an invoice (``invoice_id``). void: withdrawn.
+    """
+
+    __tablename__ = "order_charge"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    code: Mapped[str] = mapped_column(String(24))  # see paperwork.CHARGE_TYPES
+    label: Mapped[str] = mapped_column(String(160))
+    quantity: Mapped[float] = mapped_column(Float, default=1.0)
+    unit: Mapped[str] = mapped_column(String(12), default="flat")  # flat | hour | day | each
+    rate: Mapped[float] = mapped_column(Float, default=0.0)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    source: Mapped[str] = mapped_column(String(12), default="manual")  # manual | upload
+    note: Mapped[str] = mapped_column(String(300), default="")
+    file_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the receipt that backs it, if one was attached
+    invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    decided_by: Mapped[str] = mapped_column(String(120), default="")
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time
+
+
+class Paperwork(Owned, Base):
+    """What the paper says about an order, typed in or uploaded: the reference numbers and what the receiver signed for."""
+
+    __tablename__ = "paperwork"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)  # see paperwork.PAPER_FIELDS
+    updated_by: Mapped[str] = mapped_column(String(120), default="")
+    ts: Mapped[datetime] = mapped_column(DateTime)  # network time of the last change
+
+
+class Claim(Owned, Base):
+    """A customer's request to be paid for freight that arrived damaged, short or not at all."""
+
+    __tablename__ = "claim"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # damage | shortage | loss | delay
+    description: Mapped[str] = mapped_column(Text, default="")
+    amount_claimed: Mapped[float] = mapped_column(Float, default=0.0)
+    amount_settled: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | approved | denied | paid
+    resolution: Mapped[str] = mapped_column(String(300), default="")
+    filed_by: Mapped[str] = mapped_column(String(120), default="")
+    filed_role: Mapped[str] = mapped_column(String(12), default="staff")
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time filed
+    closed: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

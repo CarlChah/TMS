@@ -8,16 +8,35 @@ import { useLive } from "@/lib/live";
 
 const KIND_ICON: Record<string, string> = { weather: "Weather", traffic: "Traffic", accident: "Accident", closure: "Closure", breakdown: "Breakdown", dock_delay: "Dock delay" };
 
+// Real-world times are shown in the viewer's own time zone; the run's clock is network time.
+function realT(iso?: string | null): string {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(+d) ? d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+}
+
+function hash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return String(h >>> 0);
+}
+
 export default function ControlTower() {
-  const { trucks, signals, events, sim, meta, toast, refresh } = useLive();
+  const { trucks, signals, events, sim, meta, toast, refresh, setSetting } = useLive();
   const { data: k, error } = useApi<any>("/api/analytics/overview", 4000);
   const { data: alerts, reload: reloadAlerts } = useApi<any[]>("/api/alerts?status=open", 4000);
+  const realOn = !!sim?.settings?.real_weather;
+  const { data: wx, reload: reloadWx } = useApi<any>(realOn ? "/api/weather?outlines=false" : null, 10000);
+  // the outlines are large, so they are fetched again only when the set of real alerts changes
+  const realIds = signals.filter((s) => s.source === "nws").map((s) => s.id).join(".");
+  const { data: wxShapes } = useApi<any>(realOn && realIds ? `/api/weather?outlines=true&n=${wx?.outlines_loading || 0}&k=${hash(realIds)}` : null);
   const detail = useDetail();
   const [selTruck, setSelTruck] = useState<number | null>(null);
   const [showRush, setShowRush] = useState(false);
   const tripId = trucks.find((t) => t.id === selTruck)?.trip_id ?? null;
   const { data: trip } = useApi<any>(tripId ? `/api/trips/${tripId}` : null, 6000);
-  const shown = useMemo(() => signals.filter((s) => showRush || !s.label.includes("rush hour")), [signals, showRush]);
+  const shown = useMemo(() => signals.filter((s) => showRush || !s.label.includes("rush hour"))
+    // simulated and injected first, then real alerts with the hardest slowdowns on top
+    .sort((a, b) => Number(a.source === "nws") - Number(b.source === "nws") || (a.source === "nws" ? a.factor - b.factor : 0)), [signals, showRush]);
   const inject = async (name: string) => {
     try {
       const r = await api("/api/signals/scenario", { body: { name } });
@@ -27,6 +46,16 @@ export default function ControlTower() {
       toast(e.message, true);
     }
   };
+  const applyWeather = async () => {
+    try {
+      await api("/api/weather/refresh", { body: {} });
+      toast("Asked the weather service again. Alerts in effect now will appear within a minute.");
+      setTimeout(reloadWx, 4000);
+    } catch (e: any) {
+      toast(e.message, true);
+    }
+  };
+  const realCount = signals.filter((s) => s.source === "nws").length;
   const tickMs = sim?.running ? 500 : 300;
   return (
     <div className="page">
@@ -48,7 +77,7 @@ export default function ControlTower() {
       )}
       <div className="grid split">
         <div className="grid">
-          <LiveMap trucks={trucks} signals={shown} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
+          <LiveMap trucks={trucks} signals={shown} realWeather={realOn ? wxShapes?.outlines : undefined} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
             route={selTruck && trip?.route?.length ? trip.route : undefined} height="min(64vh, 640px)" tickMs={tickMs} />
           {selTruck != null && (() => {
             const t = trucks.find((x) => x.id === selTruck);
@@ -96,10 +125,47 @@ export default function ControlTower() {
             <div className="scroll" style={{ maxHeight: 200 }}>
               {shown.length ? shown.map((s) => (
                 <div key={s.id} className="alert">
-                  <div className="row between"><span className="chip">{KIND_ICON[s.kind] || s.kind}</span><span className="tiny muted mono">until {fmtT(s.end)}</span></div>
+                  <div className="row between">
+                    <span className="row" style={{ gap: 5 }}>
+                      <span className="chip">{KIND_ICON[s.kind] || s.kind}</span>
+                      {s.source === "nws" ? <span className="chip acc" title="A real alert in effect now, from the National Weather Service">Real</span>
+                        : <span className="chip" title={s.source === "manual" ? "You injected this one" : "Invented by the simulator"}>{s.source === "manual" ? "Injected" : "Simulated"}</span>}
+                    </span>
+                    <span className="tiny muted mono" title="On this run's clock">until {fmtT(s.end)}</span>
+                  </div>
                   <div className="msg" style={{ marginBottom: 0 }}>{s.label}{["weather", "traffic", "accident"].includes(s.kind) ? ` · speeds at ${Math.round(s.factor * 100)}%` : ""}</div>
+                  {s.real?.ends && <div className="tiny muted">In the real world until {realT(s.real.ends)} your time · {s.real.sender}</div>}
                 </div>
               )) : <div className="empty">Roads are clear.</div>}
+            </div>
+          </div>
+          <div className="panel">
+            <div className="ph">
+              <h3>Real weather</h3>
+              <span className={"chip " + (realOn ? (wx?.error ? "warn" : "acc") : "")}>{realOn ? (wx?.error ? "Not reachable" : "On") : "Off"}</span>
+            </div>
+            <div className="pb small">
+              {!realOn ? (
+                <>
+                  <p className="muted" style={{ margin: "0 0 10px" }}>Every signal on this run is simulated. Switch this on to also apply the weather alerts in effect across the network right now, from the National Weather Service.</p>
+                  <button className="btn sm" onClick={() => setSetting({ real_weather: true })}>Use real weather</button>
+                </>
+              ) : (
+                <>
+                  <p style={{ margin: "0 0 8px" }}>
+                    {wx?.error ? wx.error : !wx?.fetched_at ? "Asking the weather service what is in effect now." : `${realCount} real ${realCount === 1 ? "alert is" : "alerts are"} slowing roads on this run. The weather service has ${wx.alerts_relevant} in effect that matter to trucks on this network.`}
+                    {wx?.outlines_loading > 0 ? ` Still loading ${wx.outlines_loading} area outlines.` : ""}
+                  </p>
+                  <p className="muted tiny" style={{ margin: "0 0 10px" }}>
+                    This run&apos;s clock is simulated, so a real alert starts when it is picked up and lasts as long as it has left in the real world. Once it has run out here it is not applied again unless you ask.
+                    {wx?.fetched_at ? ` Last checked ${realT(wx.fetched_at)}.` : ""}
+                  </p>
+                  <div className="row wrap">
+                    <button className="btn sm" onClick={applyWeather} title="Ask the weather service again and apply everything in effect now, including alerts this run already used up">Apply today&apos;s weather again</button>
+                    <button className="pill sm" onClick={() => setSetting({ real_weather: false })}>Switch off</button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
           <div className="panel">

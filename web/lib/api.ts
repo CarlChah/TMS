@@ -3,15 +3,44 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export function apiBase(): string {
   const env = process.env.NEXT_PUBLIC_API_URL;
-  if (env) return env.replace(/\/$/, "");
+  // A bare host name (as a hosting service hands it over) means https.
+  if (env) return (env.includes("://") ? env : "https://" + env).replace(/\/$/, "");
   if (typeof window === "undefined") return "http://localhost:8000";
   return `${window.location.protocol}//${window.location.hostname}:8000`;
 }
 
+const TOKEN_KEY = "tms_token";
+export function getToken(): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+export function setToken(token: string | null) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {}
+  window.dispatchEvent(new Event("tms-auth"));
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function api<T = any>(path: string, opts?: { method?: string; body?: any }): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts?.body !== undefined) headers["Content-Type"] = "application/json";
+  const token = getToken();
+  if (token) headers["Authorization"] = "Bearer " + token;
   const res = await fetch(apiBase() + path, {
     method: opts?.method || (opts?.body !== undefined ? "POST" : "GET"),
-    headers: opts?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers,
     body: opts?.body !== undefined ? JSON.stringify(opts.body) : undefined,
     cache: "no-store",
   });
@@ -21,9 +50,32 @@ export async function api<T = any>(path: string, opts?: { method?: string; body?
       const j = await res.json();
       if (typeof j?.detail === "string") msg = j.detail;
     } catch {}
-    throw new Error(msg);
+    // A sign-in that has ended sends the person back to the sign-in page (see lib/auth.tsx).
+    if (res.status === 401 && token && getToken() === token && !path.startsWith("/api/auth/")) setToken(null);
+    throw new ApiError(msg, res.status);
   }
   return res.json();
+}
+
+/** Headers that identify the signed-in person, for requests that cannot go through `api()` (file bodies, downloads). */
+export function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: "Bearer " + token } : {};
+}
+
+/** Download a file from the API. A plain link cannot carry the sign-in, so the file is fetched and then saved. */
+export async function download(path: string, fallbackName = "download"): Promise<void> {
+  const res = await fetch(apiBase() + path, { headers: authHeaders(), cache: "no-store" });
+  if (!res.ok) throw new ApiError(`The server answered ${res.status}.`, res.status);
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = m ? decodeURIComponent(m[1]) : fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 /** Fetch a path, and fetch it again every `refreshMs` while the page is visible. */

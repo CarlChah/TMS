@@ -20,12 +20,15 @@ DEFAULT_SETTINGS = {
     "autopilot_cost_limit": 600.0,  # apply suggested fixes up to this cost automatically
     "random_signals": True,  # the simulator invents traffic, weather and breakdowns
     "signal_intensity": 1.0,
+    "real_weather": False,  # also apply live National Weather Service alerts (needs internet access)
     "objective": {"mode": "single", "primary": "profit"},
     "ftl_horizon_hours": 60,
     "ftl_max_chain": 4,
     "replan_hours": 4,
     "ltl_goal": "profit",
     "speed_policy": "standard",  # eco | standard | fast: cruising speed, trading fuel and CO2 against time
+    "ftl_policy": "optimizer",  # optimizer | out_and_back | greedy: who plans the truckloads (the what-if lab compares them)
+    "broker_markup_pct": 0.0,  # partner carriers charge this much more when trucks are scarce
 }
 
 COST_DEFAULTS = {
@@ -67,14 +70,21 @@ def validate(ds: dict) -> list[str]:
     return errs[:50]
 
 
-def load_dataset(db: Session, ds: dict) -> M.Company:
+def load_dataset(db: Session, ds: dict, company: M.Company | None = None) -> M.Company:
+    """Write a dataset. ``company`` reuses an existing, emptied company row instead of making a new one."""
     errs = validate(ds)
     if errs:
         raise ValueError("; ".join(errs))
     g = graph()
     rates = ds["company"].get("rates") or DEFAULT_RATES
-    co = M.Company(name=ds["company"]["name"], settings={"rates": rates, "costs": dict(COST_DEFAULTS)})
-    db.add(co)
+    if ds["company"].get("home_states"):  # truckload lanes are priced by direction relative to the carrier's home region
+        rates = {**rates, "home_states": list(ds["company"]["home_states"])}
+    settings = {"rates": rates, "costs": {**COST_DEFAULTS, **(ds["company"].get("costs") or {})}, "source": ds.get("source", "sample")}
+    if company is None:
+        from . import carrier
+        company = carrier.blank_company(db)
+    co = company
+    co.name, co.settings = ds["company"]["name"], settings
     db.flush()
     cid = co.id
     terms = {}
@@ -152,9 +162,12 @@ def load_dataset(db: Session, ds: dict) -> M.Company:
         if o.get("delivery_open") and o.get("delivery_close"):
             d_open, d_close = o["delivery_open"], o["delivery_close"]
         else:
-            d_open, d_close = delivery_window(o["mode"], o["pickup_open"], o["pickup_close"], miles, b, o.get("service", "standard"), o.get("transit_slack", 1.3))
+            d_open, d_close = delivery_window(o["mode"], o["pickup_open"], o["pickup_close"], miles, b, o.get("service", "standard"), o.get("transit_slack", 1.3),
+                                             float(ds["company"].get("ltl_next_day_miles", 260.0)))
         r = rate_order({**o, "miles": miles, "origin_state": a.state, "dest_state": b.state}, rates)
-        if o.get("source") == "spot":
+        if o.get("revenue"):  # the price the company actually charged, from its own data
+            r = {"lines": [{"code": "linehaul", "label": "Price from the uploaded order", "amount": round(float(o["revenue"]), 2)}], "total": round(float(o["revenue"]), 2)}
+        elif o.get("source") == "spot":
             r = spot_rate(r, float(o.get("spot_factor", 0.75)))
         ltl = o["mode"] == "LTL"
         db.add(M.Order(company_id=cid, number=f"{'F' if not ltl else 'L'}{100000 + n}", customer_id=custs[o["customer"]].id, mode=o["mode"],
@@ -164,19 +177,21 @@ def load_dataset(db: Session, ds: dict) -> M.Company:
                        source=o.get("source", "contract"),
                        accessorials=o.get("accessorials", []), miles=miles, status="forecast" if o["created_at"] > start else "booked",
                        origin_terminal_id=a.terminal_id if ltl else None, dest_terminal_id=b.terminal_id if ltl else None,
-                       created_at=o["created_at"], rate=r, revenue=r["total"]))
+                       created_at=o["created_at"], rate=r, revenue=r["total"],
+                       notes=f"Customer reference {o['reference']}" if o.get("reference") else ""))
     db.add(M.SimState(company_id=cid, now=start, start=start, speed=60.0, running=False, seed=ds.get("seed", 7),
-                      settings=dict(DEFAULT_SETTINGS), counters={"order": n, "trip": 0, "invoice": 0, "days": ds.get("days", 14)}))
+                      settings={**DEFAULT_SETTINGS, **(ds.get("settings") or {})}, counters={"order": n, "trip": 0, "invoice": 0, "days": ds.get("days", 14)}))
     db.flush()
     return co
 
 
-def delivery_window(mode: str, pu_open, pu_close, miles: float, dest: M.Location, service: str = "standard", slack: float = 1.3):
+def delivery_window(mode: str, pu_open, pu_close, miles: float, dest: M.Location, service: str = "standard", slack: float = 1.3,
+                    next_day_miles: float = 260.0):
     """A delivery appointment the carrier can reasonably promise."""
     from tms_optimizer.hos import transit_minutes
 
     if mode == "LTL":
-        days = 1 if service == "expedited" or miles < 260 else 2  # next day on short lanes, second day beyond
+        days = 1 if service == "expedited" or miles < next_day_miles else 2  # next day on short lanes, second day beyond
         day = pu_open.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=days)
         while day.weekday() >= 5:
             day += timedelta(days=1)

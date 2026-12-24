@@ -2,6 +2,9 @@
 import { useState } from "react";
 import { STAGE_LABEL, api, fmtT, hrs, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { copyText } from "@/lib/portal";
+import { DocThumbs } from "./DriverPhone";
+import { OrderPaperwork } from "./Paperwork";
 import { Chip, Drawer, Loading, Risk, Term } from "./ui";
 
 const PHASE: Record<string, string> = { driving: "Driving", dwell: "At the dock", waiting: "Waiting for the dock to open", rest: "10-hour rest", restart: "34-hour restart", break: "30-minute break", breakdown: "Broken down" };
@@ -24,7 +27,7 @@ export function AlertCard({ a, onDone }: { a: any; onDone?: () => void }) {
   return (
     <div className={"alert " + a.severity}>
       <div className="row between">
-        <span className={"chip " + (a.severity === "red" ? "bad" : "warn")}>{a.kind === "breakdown" ? "▲ Breakdown" : a.severity === "red" ? "▲ Late" : "◆ At risk"}</span>
+        <span className={"chip " + (a.severity === "red" ? "bad" : "warn")}>{a.kind === "breakdown" ? "▲ Breakdown" : a.kind === "freight_exception" ? "◆ Freight problem" : a.kind === "defect" ? "◆ Truck defect" : a.kind === "driver_report" ? "◆ From a driver" : a.severity === "red" ? "▲ Late" : "◆ At risk"}</span>
         <span className="tiny muted mono">{fmtT(a.ts)}</span>
       </div>
       <div className="msg">{a.message}</div>
@@ -64,7 +67,9 @@ export function StopList({ stops, orders }: { stops: any[]; orders?: Record<numb
               {s.detention_min > 0 && <span style={{ color: "var(--warn2)" }}> · {hrs(s.detention_min)} detention</span>}
               {s.rescheduled && <span className="muted"> · appointment moved</span>}
             </div>
-            {ids.length > 0 && <div className="tiny muted">{ids.length === 1 && orders?.[ids[0]] ? orders[ids[0]].number : `${ids.length} shipments`}{s.pod?.signed_by ? ` · signed by ${s.pod.signed_by}` : ""}</div>}
+            {ids.length > 0 && <div className="tiny muted">{ids.length === 1 && orders?.[ids[0]] ? orders[ids[0]].number : `${ids.length} shipments`}{s.pod?.signed_by ? ` · signed by ${s.pod.signed_by}` : ""}{s.pod?.by === "driver" ? " · captured on the driver's phone" : ""}</div>}
+            {s.pod?.exceptions && s.pod.exceptions !== "none" && <div className="tiny" style={{ color: "var(--warn2)" }}>◆ {s.pod.exceptions}</div>}
+            <DocThumbs docs={s.pod?.docs} />
           </li>
         );
       })}
@@ -171,6 +176,13 @@ export function OrderDrawer({ id, onClose, onTrip }: { id: number; onClose: () =
           } catch (e: any) { toast(e.message, true); }
         }}>Hand to a partner carrier</button>}
         {o.status === "delivered" && <button className="btn sm primary" onClick={() => act(`/api/orders/${id}/invoice`)}>Invoice now</button>}
+        <button className="btn sm" title="A link that follows this one shipment on a map, with no prices. Send it to the customer or the receiver." onClick={async () => {
+          try {
+            const r = await api<any>("/api/portal-admin/track-links", { body: { order_id: id } });
+            await copyText(window.location.origin + r.path);
+            toast("Tracking link copied.");
+          } catch (e: any) { toast(e.message, true); }
+        }}>Copy tracking link</button>
       </div>
       <h3 style={{ margin: "6px 0 8px" }}>{o.invoice ? `Invoice ${o.invoice.number}` : "Price"}</h3>
       <div className="panel flat">
@@ -182,6 +194,7 @@ export function OrderDrawer({ id, onClose, onTrip }: { id: number; onClose: () =
         </tbody></table>
       </div>
       {o.invoice && <div className="tiny muted" style={{ marginTop: 6 }}>Issued {fmtT(o.invoice.issued, "day")}, due {fmtT(o.invoice.due, "day")} · {o.invoice.status}</div>}
+      <OrderPaperwork orderId={id} onChange={reload} stamp={`${o.status}:${o.invoice?.total ?? ""}`} />
       {o.trips?.length > 0 && (
         <>
           <h3 style={{ margin: "16px 0 8px" }}>Trips</h3>

@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "katex/dist/katex.min.css";
 import "./globals.css";
-import { LiveProvider } from "@/lib/live";
-import Shell from "@/components/Shell";
+import { AuthProvider } from "@/lib/auth";
+import Frame from "@/components/Frame";
 
 export const metadata: Metadata = {
-  title: "Harborline TMS · Fleet planning and live operations",
+  title: "GehirnTruckOp TMS · Fleet planning and live operations",
   description: "A transportation management system for an asset-owned carrier: orders, FTL and LTL planning, backhaul optimization, live operations and billing.",
 };
 
@@ -20,9 +20,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="theme-color" content="#0c0d0f" />
       </head>
       <body>
-        <LiveProvider>
-          <Shell>{children}</Shell>
-        </LiveProvider>
+        <AuthProvider>
+          <Frame>{children}</Frame>
+        </AuthProvider>
       </body>
     </html>
   );

@@ -127,3 +127,24 @@ def test_frontier_points_are_all_feasible_plans():
 def test_bad_goal_is_rejected():
     with pytest.raises(ValueError):
         ObjectiveSpec(primary="vibes")
+
+
+def test_the_sharper_manual_rule_waits_for_a_return_load():
+    out = load(1, BOS, CHI, 60)
+    back = load(2, CHI, BOS, out.dl_close + 600)
+    trucks = [Truck("A", BOS, BOS), Truck("B", BOS, BOS)]
+    home = solve_baseline(trucks, [out, back], miles)
+    stay = solve_baseline(trucks, [out, back], miles, return_home=False)
+    assert sorted(r["load_ids"] for r in stay["routes"]) == [["L1", "L2"]]
+    assert stay["kpis"]["empty_mi"] < home["kpis"]["empty_mi"] - 500
+
+
+def test_the_sharper_rule_takes_a_spot_load_only_when_it_is_near_and_heads_home():
+    out = load(1, BOS, CHI, 60)
+    homeward = load(2, CHI, BOS, out.dl_close + 600, optional=True)
+    away = load(3, CHI, ATL, out.dl_close + 600, optional=True)
+    trucks = [Truck("A", BOS, BOS)]
+    never = solve_baseline(trucks, [out, homeward, away], miles, return_home=False)
+    assert [r["load_ids"] for r in never["routes"]] == [["L1"]]
+    takes = solve_baseline(trucks, [out, homeward, away], miles, return_home=False, spot="homeward")
+    assert [r["load_ids"] for r in takes["routes"]] == [["L1", "L2"]]

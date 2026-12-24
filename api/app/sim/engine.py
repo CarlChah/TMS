@@ -24,15 +24,19 @@ from sqlalchemy.orm import Session
 from tms_optimizer.hos import HosClock, drive, off_duty, on_duty, required_stop
 from tms_optimizer.ltl import pnd_drive_minutes
 
-from .. import billing, planning
+from .. import billing, planning, tenant
 from .. import models as M
 from .. import services as S
 from ..geo import graph, haversine, point_at
+from . import weather
 from .signals import SimulatedProvider
 
 STEP_MIN = 5.0
 LOCK = threading.RLock()
 RISK_RANK = {"ok": 0, "amber": 1, "red": 2}
+
+
+HOLD_MAX_MIN = 240.0  # how long a truck waits on a dock for its driver to confirm the stop by phone
 
 
 def _min(a: datetime, b: datetime) -> float:
@@ -109,12 +113,13 @@ class Engine:
             if s.kind != "traffic":
                 S.log(db, "signal", f"{s.label}" + (f" until {s.end:%a %H:%M}" if s.kind != "dock_delay" else "") + ".", "signal", s.id, "signal", ts=t1,
                       data={"kind": s.kind})
+        self._real_weather(db, t0, t1)
         active = db.scalars(select(M.Signal).where(M.Signal.active.is_(True), M.Signal.start <= t1)).all()
         live = []
         for s in active:
             if s.end <= t1:
                 s.active = False
-                if s.kind in ("closure", "weather", "accident"):
+                if s.kind in ("closure", "weather", "accident") and s.source != weather.SOURCE:
                     S.log(db, "signal_cleared", f"Cleared: {s.label}.", "signal", s.id, "signal", ts=t1)
             else:
                 live.append(s)
@@ -130,6 +135,33 @@ class Engine:
         for s in live:
             if s.kind == "breakdown" and not (s.data or {}).get("applied"):
                 self._apply_breakdown(db, s, t1)
+
+    def _real_weather(self, db: Session, t0: datetime, t1: datetime) -> None:
+        """Real alerts from the National Weather Service, alongside whatever the simulator invents."""
+        new = weather.provider.poll(db, t0, t1)
+        if not new:
+            return
+        db.flush()
+        if len(new) > 3:  # a whole day's weather arriving at once is one line in the feed, not ninety
+            kinds: dict[str, int] = {}
+            for s in new:
+                ev = (s.data or {}).get("event") or "alert"
+                kinds[ev] = kinds.get(ev, 0) + 1
+            top = sorted(kinds.items(), key=lambda kv: -kv[1])
+            said = ", ".join(f"{n} x {ev}" for ev, n in top[:4]) + (f" and {len(top) - 4} other kinds" if len(top) > 4 else "")
+            S.log(db, "signal", f"Real weather: {len(new)} alerts from the National Weather Service now apply to this run ({said}).", actor="National Weather Service",
+                  ts=t1, data={"kind": "weather", "source": weather.SOURCE, "count": len(new)})
+            return
+        for s in new:
+            when = f"from {s.start:%a %H:%M} " if s.start > t1 else ""
+            S.log(db, "signal", f"Real weather alert: {s.label}. On this run's clock it applies {when}until {s.end:%a %H:%M}.", "signal", s.id,
+                  "National Weather Service", ts=t1, data={"kind": s.kind, "source": s.source})
+
+    def idle(self, db: Session) -> None:
+        """While the clock is paused, still pick up real alerts so the map is current when it runs."""
+        with LOCK:
+            st = S.sim(db)
+            self._real_weather(db, st.now, st.now)
 
     def _reroute(self, db: Session, t1: datetime) -> None:
         self.routes.clear()
@@ -329,7 +361,11 @@ class Engine:
         f, cause = 1.0, ""
         for s in self.signals:
             if s.kind in ("traffic", "weather"):
-                if s.lon is not None and haversine(lon, lat, s.lon, s.lat) <= s.radius_mi:
+                if s.source == weather.SOURCE:
+                    inside = weather.covers(s, lon, lat)  # a real alert has a real outline, not a circle
+                else:
+                    inside = s.lon is not None and haversine(lon, lat, s.lon, s.lat) <= s.radius_mi
+                if inside:
                     k = s.factor if trip.kind != "pnd" else (1 + s.factor) / 2
                     if k < f:
                         f, cause = k, s.kind
@@ -437,7 +473,22 @@ class Engine:
                 tractor.busy_minutes += use
                 driver.status = "on_duty"
                 if stt["remaining"] <= 1e-6:
-                    clock = on_duty(clock, stt.get("length", stop.dwell_min))
+                    if self._awaiting_driver(driver, stop):
+                        # the driver confirms stops on their phone: the truck stays on the dock until they do
+                        held = stt.get("held", 0.0)
+                        if held < HOLD_MAX_MIN:
+                            use = min(left, HOLD_MAX_MIN - held)
+                            stt["held"] = held + use
+                            left -= use
+                            t += timedelta(minutes=use)
+                            trip.duty_min += use
+                            tractor.busy_minutes += use
+                            if stt["held"] < HOLD_MAX_MIN:
+                                continue
+                        driver.hands_on = False
+                        S.log(db, "driver_timeout", f"{driver.name} did not confirm {stop.name} within {HOLD_MAX_MIN / 60:.0f} hours, so the stop was closed "
+                              "automatically and confirming by phone was switched off.", "trip", trip.id, "system", ts=t)
+                    clock = on_duty(clock, stt.get("length", stop.dwell_min) + stt.pop("held", 0.0))
                     self._depart(db, trip, stop, stt, tractor, driver, t, c, clock)
             elif ph == "breakdown":
                 use = min(left, stt.get("remaining", 0.0))
@@ -472,8 +523,13 @@ class Engine:
                 return
         self._begin_dwell(db, trip, stop, stt, t)
 
+    @staticmethod
+    def _awaiting_driver(driver: M.Driver, stop: M.Stop) -> bool:
+        return bool(driver.hands_on) and stop.kind in ("pickup", "delivery") and not (stop.pod or {}).get("confirmed")
+
     def _begin_dwell(self, db, trip, stop, stt, t) -> None:
-        rng = random.Random(S.sim(db).seed * 7919 + stop.id)
+        # keyed by what the stop is, not by its row id, so the same visit draws the same dock time whatever else was planned
+        rng = random.Random(f"{S.sim(db).seed}-{stop.kind}-{stop.location_id or stop.terminal_id}-{sorted(stop.order_ids or [])}")
         base = max(3.0, stop.dwell_min)
         actual = base * min(2.4, max(0.55, rng.lognormvariate(0.0, 0.28)))
         extra = 0.0
@@ -516,7 +572,11 @@ class Engine:
         elif stop.kind == "delivery":
             rng = random.Random(stop.id * 31 + 5)
             signer = rng.choice(["J. Alvarez", "R. Singh", "M. Carter", "T. Nowak", "L. Brooks", "D. Romano", "S. Park", "A. Greene", "P. Mbeki", "C. Doyle"])
-            stop.pod = {"signed_by": signer, "time": stop.actual_arrive.isoformat(), "pieces": sum(int(o.pallets) for o in orders), "exceptions": "none"}
+            if (stop.pod or {}).get("by") == "driver":  # captured on the driver's phone while on the dock
+                signer = stop.pod.get("signed_by") or signer
+                stop.pod = {**stop.pod, "signed_by": signer, "time": stop.actual_arrive.isoformat()}
+            else:
+                stop.pod = {"signed_by": signer, "time": stop.actual_arrive.isoformat(), "pieces": sum(int(o.pallets) for o in orders), "exceptions": "none"}
             for o in orders:
                 o.status, o.stage = "delivered", ""
                 o.delivered_at = stop.actual_arrive
@@ -579,6 +639,10 @@ class Engine:
         st = S.sim(db)
         if trip.kind in ("ftl", "reposition"):
             st.counters["ftl_dirty"] = st.counters.get("ftl_dirty", False)
+        if (trip.kind == "ftl" and st.settings.get("ftl_policy") == "out_and_back" and st.settings.get("autopilot", True) and home is not None
+                and haversine(last.lon, last.lat, home.lon, home.lat) >= 40):
+            # the out-and-back rule: deliver, then drive straight home empty
+            self.send_home(db, tractor, "autopilot", "out-and-back rule").locked = True
         if trip.kind == "linehaul" and st.settings.get("autopilot", True) and tractor.home_terminal_id and tractor.terminal_id != tractor.home_terminal_id:
             # a short run turns straight round; a long one lays over and brings tomorrow night's freight back
             home = db.get(M.Terminal, tractor.home_terminal_id)
@@ -734,12 +798,19 @@ class Engine:
     def _reassign_option(self, db, trip, stop, t1, c) -> dict | None:
         busy = {x.tractor_id for x in db.scalars(select(M.Trip).where(M.Trip.status.in_(("in_progress", "dispatched", "planned"))))}
         cur = db.get(M.Tractor, trip.tractor_id)
+        orders = self._orders(db, [oid for s in trip.stops for oid in s.order_ids])
         best = None
+        reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in (s.order_ids or [])]))
         for t in db.scalars(select(M.Tractor).where(M.Tractor.status == "available", M.Tractor.role == "otr")):
             if t.id in busy or not t.driver_id:
                 continue
+            if reefer and not self._pulls_reefer(db, t):
+                continue  # chilled freight cannot move to a dry van
             if haversine(t.lon, t.lat, stop.lon, stop.lat) > 250:
                 continue
+            trl = db.get(M.Trailer, t.trailer_id or 0)
+            if any(o.equipment == "reefer" for o in orders) and (trl is None or trl.kind != "reefer"):
+                continue  # a dry van cannot take a refrigerated load
             d = db.get(M.Driver, t.driver_id)
             mi = graph().miles(t.lon, t.lat, stop.lon, stop.lat)
             el, _, _ = drive(planning.driver_clock(d, t1), mi / c["mph"] * 60.0)
@@ -752,6 +823,11 @@ class Engine:
         return {"action": "reassign", "tractor_id": t.id, "label": f"Give the load to {t.unit}: {mi:,.0f} empty miles, at the pickup by {arr:%H:%M}",
                 "cost": round(mi * (c["driver_per_mile"] + c["equipment_per_mile"] + c["fuel_price"] / c["mpg_empty"]), 2),
                 "detail": f"{cur.unit if cur else 'The current truck'} is released for other work."}
+
+    @staticmethod
+    def _pulls_reefer(db, t: M.Tractor) -> bool:
+        trl = db.get(M.Trailer, t.trailer_id or 0)
+        return trl is not None and trl.kind == "reefer"
 
     # ------------------------------------------------------------------ actions
     def apply_option(self, db: Session, alert: M.Alert, option: dict, actor: str = "dispatcher") -> str:
@@ -775,6 +851,8 @@ class Engine:
                 orders = self._orders(db, [oid for s in trip.stops for oid in s.order_ids])
                 if new_t is None or new_t.status != "available" or (trip.state or {}).get("leg", 0) != 0 or trip.stops[0].status != "pending":
                     return "That option is no longer possible."
+                if any(o.equipment == "reefer" for o in orders) and not self._pulls_reefer(db, new_t):
+                    return "That truck pulls a dry van and this load needs a refrigerated trailer."
                 self.cancel_trip(db, trip, "reassigned to a closer truck", actor, release=True)
                 for o in orders:
                     o.status = "booked"
@@ -909,4 +987,33 @@ class Engine:
         return trip
 
 
-engine = Engine()
+_engines: dict[int, Engine] = {}
+
+
+def engine_for(company_id: int) -> Engine:
+    """Each company has its own engine: its own cached routes, signal generator and live signals."""
+    e = _engines.get(company_id)
+    if e is None:
+        e = _engines[company_id] = Engine()
+    return e
+
+
+def forget(company_id: int | None = None) -> None:
+    """Drop cached engine state for one company, or for all of them."""
+    if company_id is None:
+        _engines.clear()
+    else:
+        _engines.pop(company_id, None)
+
+
+class _CurrentEngine:
+    """``engine.advance(db, ...)`` acts on the engine of the company the code is working for."""
+
+    def __getattr__(self, name):
+        return getattr(engine_for(tenant.current()), name)
+
+    def __setattr__(self, name, value):
+        setattr(engine_for(tenant.current()), name, value)
+
+
+engine = _CurrentEngine()

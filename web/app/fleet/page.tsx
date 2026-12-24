@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { BarList } from "@/components/charts";
 import { useDetail } from "@/components/details";
+import { DriverPhone } from "@/components/DriverPhone";
 import { Loading, Meter, Tabs, Term, Tile } from "@/components/ui";
 import { api, fmtT, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
@@ -14,6 +15,8 @@ export default function Fleet() {
   const { toast, refresh } = useLive();
   const [tab, setTab] = useState("tractors");
   const [role, setRole] = useState("");
+  const [phone, setPhone] = useState<number | null>(null);
+  const { data: phones } = useApi<Record<string, { active: boolean; hands_on: boolean; unread: number }>>("/api/fleet/phones", 5000);
   const detail = useDetail();
   const act = async (path: string, body: any, ok: string) => {
     try { await api(path, { body }); toast(ok); reload(); refresh(); } catch (e: any) { toast(e.message, true); }
@@ -21,6 +24,7 @@ export default function Fleet() {
   if (!data) return <div className="page"><Loading error={error} /></div>;
   const s = data.summary;
   const tractors = data.tractors.filter((t: any) => !role || t.role === role);
+  const unreadTotal = Object.values(phones || {}).reduce((a, p) => a + (p.unread || 0), 0);
   const drivers = data.drivers.filter((d: any) => !role || d.kind === role);
   return (
     <div className="page">
@@ -34,7 +38,7 @@ export default function Fleet() {
         <Tile label="Trailers" value={data.trailers.length} sub={`${data.trailers.filter((t: any) => t.kind === "reefer").length} refrigerated`} />
       </div>
       <div className="row wrap" style={{ marginBottom: 12 }}>
-        <Tabs tabs={[["tractors", "Tractors"], ["drivers", "Drivers"], ["trailers", "Trailers"], ["use", "Utilisation"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["tractors", "Tractors"], ["drivers", unreadTotal ? `Drivers (${unreadTotal} new)` : "Drivers"], ["trailers", "Trailers"], ["use", "Utilisation"]]} value={tab} onChange={setTab} />
         <span className="grow" />
         {tab !== "trailers" && tab !== "use" && <div className="seg" style={{ marginBottom: 12 }}>{[["", "All"], ["otr", "Long haul"], ["city", "City"], ["linehaul", "Linehaul"]].map(([v, l]) => <button key={v} className={role === v ? "on" : ""} onClick={() => setRole(v)}>{l}</button>)}</div>}
       </div>
@@ -67,11 +71,14 @@ export default function Fleet() {
       {tab === "drivers" && (
         <div className="panel scroll" style={{ maxHeight: "calc(100vh - 340px)" }}>
           <table>
-            <thead><tr><th>Driver</th><th>Type</th><th>Status</th><th>Home</th><th style={{ width: 150 }}><Term t="HOS">Driving left today</Term></th><th style={{ width: 150 }}>14 h window left</th><th style={{ width: 150 }}>70 h cycle left</th><th className="num">Days out</th><th className="num">Miles</th><th>Pay</th><th className="num">Earned</th></tr></thead>
+            <thead><tr><th>Driver</th><th>Phone</th><th>Type</th><th>Status</th><th>Home</th><th style={{ width: 150 }}><Term t="HOS">Driving left today</Term></th><th style={{ width: 150 }}>14 h window left</th><th style={{ width: 150 }}>70 h cycle left</th><th className="num">Days out</th><th className="num">Miles</th><th>Pay</th><th className="num">Earned</th></tr></thead>
             <tbody>
               {drivers.map((d: any) => (
                 <tr key={d.id}>
                   <td><b>{d.name}</b>{d.spare && <span className="chip" style={{ marginLeft: 6 }}>spare</span>}<div className="tiny muted">{d.code} · {d.license}{d.endorsements ? " · " + d.endorsements : ""}</div></td>
+                  <td className="nowrap"><button className="pill sm" onClick={() => setPhone(d.id)} title="Phone access, messages and pictures">
+                    {phones?.[d.id]?.active ? "Phone ●" : "Phone"}{phones?.[d.id]?.unread ? <span className="chip warn" style={{ height: 18, padding: "0 6px" }}>{phones[d.id].unread}</span> : null}
+                  </button></td>
                   <td>{ROLE[d.kind]}</td><td>{DSTAT[d.status] || d.status}</td><td className="mono">{d.home}</td>
                   <td><div className="row"><Meter pct={100 - d.drive_used_pct} tone={d.drive_left_h < 2 ? "bad" : d.drive_left_h < 4 ? "warn" : ""} /><span className="tiny mono nowrap">{d.drive_left_h} h</span></div></td>
                   <td><div className="row"><Meter pct={100 - d.window_used_pct} tone={d.window_left_h < 2 ? "bad" : ""} /><span className="tiny mono nowrap">{d.window_left_h} h</span></div></td>
@@ -99,6 +106,7 @@ export default function Fleet() {
           <div className="panel"><div className="ph"><h3>Top driver earnings</h3><span className="small muted">settled pay so far</span></div><div className="pb"><BarList rows={[...data.drivers].sort((a: any, b: any) => b.earnings - a.earnings).slice(0, 12).map((d: any) => ({ label: d.name, value: d.earnings }))} fmt={(v) => money(v)} color="var(--s3)" /></div></div>
         </div>
       )}
+      {phone != null && <DriverPhone id={phone} onClose={() => setPhone(null)} />}
       {detail.node}
     </div>
   );

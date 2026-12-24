@@ -8,9 +8,11 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
+from . import config, tenant
 from . import db as dbm
 from . import models as M
 from . import services as S
+from .sim import weather
 from .sim.engine import LOCK, engine
 
 TICK_SECONDS = 0.5
@@ -18,55 +20,99 @@ MAX_STEP_MIN = 20.0
 
 
 class Hub:
-    def __init__(self) -> None:
-        self.clients: set = set()
-        self.task: asyncio.Task | None = None
-        self.last_error: str = ""
-        self.busy = False
+    """Keeps every company's clock moving while someone from that company is looking, and sends them the updates."""
 
-    async def broadcast(self, payload: dict) -> None:
-        if not self.clients:
+    def __init__(self) -> None:
+        self.clients: dict[int, set] = {}  # company id -> open websockets
+        self.seen: dict[int, float] = {}  # company id -> when a browser last asked for live data
+        self.last_tick: dict[int, float] = {}
+        self.idle: dict[int, int] = {}
+        self.errors: dict[int, str] = {}
+        self.task: asyncio.Task | None = None
+        self.swept = 0.0
+
+    def join(self, company_id: int, ws) -> None:
+        self.clients.setdefault(company_id, set()).add(ws)
+        self.touch(company_id)
+
+    def leave(self, company_id: int, ws) -> None:
+        group = self.clients.get(company_id)
+        if group:
+            group.discard(ws)
+            if not group:
+                self.clients.pop(company_id, None)
+                self.touch(company_id)
+
+    def touch(self, company_id: int) -> None:
+        self.seen[company_id] = time.monotonic()
+
+    def reset(self) -> None:
+        for d in (self.clients, self.seen, self.last_tick, self.idle, self.errors):
+            d.clear()
+
+    def forget(self, company_id: int) -> None:
+        for d in (self.seen, self.last_tick, self.idle, self.errors):
+            d.pop(company_id, None)
+
+    def active(self) -> list[int]:
+        """Companies with a browser open now, or one that asked for live data in the last couple of minutes."""
+        now = time.monotonic()
+        for cid in [c for c, t in self.seen.items() if now - t > config.IDLE_PAUSE_SECONDS and c not in self.clients]:
+            self.forget(cid)
+        return sorted(set(self.clients) | set(self.seen))
+
+    async def broadcast(self, company_id: int, payload: dict) -> None:
+        group = self.clients.get(company_id)
+        if not group:
             return
         msg = json.dumps(payload, default=str)
-        dead = []
-        for ws in list(self.clients):
+        for ws in list(group):
             try:
                 await ws.send_text(msg)
             except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.clients.discard(ws)
+                self.leave(company_id, ws)
 
     def start(self) -> None:
         if self.task is None or self.task.done():
             self.task = asyncio.get_event_loop().create_task(self._loop())
 
     async def _loop(self) -> None:
-        last = time.monotonic()
-        idle = 0
         while True:
             await asyncio.sleep(TICK_SECONDS)
-            nowm = time.monotonic()
-            elapsed, last = nowm - last, nowm
-            try:
-                payload = await asyncio.to_thread(tick, min(elapsed, 2.0))
-                self.last_error = ""
-            except Exception as e:  # keep the clock alive; report on /api/sim
-                self.last_error = f"{type(e).__name__}: {e}"
-                payload = None
-                await asyncio.sleep(1.0)
-            last = time.monotonic()
-            if payload is not None:
-                idle = 0 if payload["sim"]["running"] else idle + 1
-                if payload["sim"]["running"] or idle % 6 == 1 or payload["events"]:
-                    await self.broadcast(payload)
+            for cid in self.active():
+                nowm = time.monotonic()
+                elapsed = min(nowm - self.last_tick.get(cid, nowm - TICK_SECONDS), 2.0)
+                try:
+                    payload = await asyncio.to_thread(tick, cid, elapsed)
+                    self.errors.pop(cid, None)
+                except Exception as e:  # keep the clock alive; report on /api/sim
+                    self.errors[cid] = f"{type(e).__name__}: {e}"
+                    payload = None
+                self.last_tick[cid] = time.monotonic()
+                if payload is not None:
+                    idle = self.idle[cid] = 0 if payload["sim"]["running"] else self.idle.get(cid, 0) + 1
+                    if payload["sim"]["running"] or idle % 6 == 1 or payload["events"]:
+                        await self.broadcast(cid, payload)
+            if time.monotonic() - self.swept > 600:
+                self.swept = time.monotonic()
+                try:
+                    await asyncio.to_thread(sweep)
+                except Exception:
+                    pass
 
 
 hub = Hub()
 
 
-def tick(elapsed: float) -> dict | None:
-    with LOCK:
+def sweep() -> None:
+    from . import auth
+
+    with LOCK, tenant.writing(), dbm.session_scope() as db:
+        auth.sweep(db)
+
+
+def tick(company_id: int, elapsed: float) -> dict | None:
+    with LOCK, tenant.use(company_id), tenant.writing():
         with dbm.session_scope() as db:
             try:
                 st = S.sim(db)
@@ -78,7 +124,9 @@ def tick(elapsed: float) -> dict | None:
                 end = st.start + timedelta(days=int(st.counters.get("days", 14)) + 2)
                 if st.now >= end:
                     st.running = False
-                    S.log(db, "sim_finished", "The sample period has finished. Reset the demo to run it again.", actor="system")
+                    S.log(db, "sim_finished", "The sample period has finished. Restart it to run it again.", actor="system")
+            else:
+                engine.idle(db)
             return snapshot(db)
 
 
@@ -98,7 +146,7 @@ def snapshot(db, include_events: bool = True) -> dict:
                        "trip": trip.number if trip else None, "kind": trip.kind if trip else None, "risk": trip.risk if trip else "ok",
                        "loaded": bool(trip and stt.get("leg", 0) < len(trip.stops) and trip.stops[stt.get("leg", 0)].loaded), "next": nxt})
     signals = [{"id": s.id, "kind": s.kind, "label": s.label, "lon": s.lon, "lat": s.lat, "radius_mi": s.radius_mi, "factor": s.factor,
-                "start": s.start.isoformat(), "end": s.end.isoformat(), "edges": s.edges or [], "source": s.source}
+                "start": s.start.isoformat(), "end": s.end.isoformat(), "edges": s.edges or [], "source": s.source, "real": weather.real_part(s)}
                for s in db.scalars(select(M.Signal).where(M.Signal.active.is_(True), M.Signal.start <= st.now, M.Signal.end > st.now))]
     alerts = db.scalar(select(func.count()).select_from(M.Alert).where(M.Alert.status == "open")) or 0
     return {"type": "tick", "sim": sim_dict(st), "trucks": trucks, "signals": signals, "open_alerts": alerts,
@@ -107,4 +155,4 @@ def snapshot(db, include_events: bool = True) -> dict:
 
 def sim_dict(st: M.SimState) -> dict:
     return {"now": st.now.isoformat(), "start": st.start.isoformat(), "speed": st.speed, "running": st.running, "seed": st.seed,
-            "settings": st.settings, "day": (st.now - st.start).days + 1, "days": int(st.counters.get("days", 14)), "error": hub.last_error}
+            "settings": st.settings, "day": (st.now - st.start).days + 1, "days": int(st.counters.get("days", 14)), "network": st.counters.get("network", "regional"), "error": hub.errors.get(st.company_id, "")}

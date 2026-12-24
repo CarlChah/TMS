@@ -1,6 +1,8 @@
-"""Harborline TMS API."""
+"""GehirnTruckOp TMS API."""
 from __future__ import annotations
 
+import asyncio
+import json
 import random
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -13,43 +15,66 @@ from sqlalchemy.orm import Session
 from tms_optimizer import GOALS
 from tms_optimizer.model_docs import catalog
 
-from . import analytics, billing, config, importer, planning, seed
+from . import analytics, auth, billing, carrier, config, importer, paperwork, planning, portal, seed, tenant
 from . import db as dbm
 from . import models as M
 from . import services as S
 from .geo import graph, haversine
 from .glossary import GLOSSARY
 from .rating import rate_order
+from .data_api import router as data_router
 from .runtime import hub, sim_dict, snapshot
+from .sim import engine as engine_mod
 from .sim.engine import LOCK, engine
+from .sim import weather
 from .sim.signals import SCENARIOS, STORMS, make_accident, make_breakdown
 
 
-def init_db(reset: bool = False, seed_value: int | None = None) -> None:
-    if reset:
+def _schema_is_current() -> bool:
+    """False for a database made before accounts existed (it held only the sample carrier)."""
+    from sqlalchemy import inspect
+    insp = inspect(dbm.engine)
+    if not insp.has_table("company"):
+        return True
+    return "public_id" in {c["name"] for c in insp.get_columns("company")} and insp.has_table("user")
+
+
+def init_db(reset: bool = False) -> None:
+    """Create the tables. ``reset`` empties the database: every company and account (used by tests)."""
+    if reset or not _schema_is_current():
         dbm.Base.metadata.drop_all(dbm.engine)
+        engine_mod.forget()
+        auth._cache.clear()
+        hub.reset()
+    dbm.check_owned()
     dbm.Base.metadata.create_all(dbm.engine)
-    with dbm.session_scope() as db:
-        if db.scalars(select(M.Company).limit(1)).first() is None:
-            importer.load_dataset(db, seed.generate(seed_value))
-            st = S.sim(db)
-            st.running = config.AUTOSTART
-            S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded: seed {st.seed}.", actor="system")
-    engine.reset_cache()
-    graph().set_closed(set())
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    hub.start()
+    if config.BACKGROUND_CLOCK:
+        hub.start()
     yield
 
 
-app = FastAPI(title="Harborline TMS", version="1.0.0", lifespan=lifespan,
+app = FastAPI(title="GehirnTruckOp TMS", version="1.1.0", lifespan=lifespan, dependencies=[Depends(auth.gate)],
               description="Transportation management for an asset-owned carrier: orders, planning, dispatch, live operations and billing.")
-app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["Content-Disposition"])
+app.include_router(auth.router)
 get_db = dbm.get_db
+app.include_router(data_router)
+for _r in (portal.router, portal.public, portal.admin, paperwork.router, paperwork.customer):
+    app.include_router(_r)
+
+from . import driver_api  # noqa: E402
+
+app.include_router(driver_api.router)
+
+from .lab.routes import router as lab_router  # noqa: E402
+
+app.include_router(lab_router)
 
 
 @app.exception_handler(ValueError)
@@ -136,7 +161,9 @@ def health():
 @app.get("/api/meta")
 def meta(db: Session = Depends(get_db)):
     co = S.company(db)
-    return {"company": co.name, "terminals": [{"id": t.id, "code": t.code, "name": t.name, "city": t.city, "state": t.state, "lon": t.lon, "lat": t.lat,
+    pts = [(t.lon, t.lat) for t in db.scalars(select(M.Terminal))] + [(l.lon, l.lat) for l in db.scalars(select(M.Location))]
+    bounds = [[min(p[0] for p in pts), min(p[1] for p in pts)], [max(p[0] for p in pts), max(p[1] for p in pts)]] if pts else None
+    return {"company": co.name, "source": carrier.source(db), "bounds": bounds, "terminals": [{"id": t.id, "code": t.code, "name": t.name, "city": t.city, "state": t.state, "lon": t.lon, "lat": t.lat,
                                                "kind": t.kind, "ltl": t.ltl, "doors": t.doors} for t in db.scalars(select(M.Terminal))],
             "goals": [g for k, g in GOALS.items() if k != "co2_kg"], "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
             "sim": sim_dict(S.sim(db)), "costs": S.costs(db), "rates": S.rates(db), "glossary": GLOSSARY,
@@ -168,6 +195,7 @@ def get_sim(db: Session = Depends(get_db)):
 
 @app.get("/api/live")
 def live(db: Session = Depends(get_db)):
+    hub.touch(tenant.current())  # keeps the clock moving for browsers that cannot hold a websocket
     return snapshot(db, include_events=False)
 
 
@@ -203,8 +231,16 @@ def sim_settings(body: dict = Body(...)):
         for k, v in body.items():
             if k not in allowed:
                 bad(f"Unknown setting {k}.")
+            if k == "real_weather" and not isinstance(v, bool):
+                bad("real_weather is true or false.")
             if k == "speed_policy" and v not in S.SPEED_POLICY:
                 bad("Speed policy is eco, standard or fast.")
+            if k == "ftl_policy" and v not in ("optimizer", "out_and_back", "greedy"):
+                bad("Truckload planning is optimizer, out_and_back or greedy.")
+            if k == "broker_markup_pct":
+                v = float(v)
+                if not 0 <= v <= 300:
+                    bad("Partner markup is between 0 and 300 percent.")
             if k == "objective":
                 from tms_optimizer import ObjectiveSpec
                 try:
@@ -218,27 +254,48 @@ def sim_settings(body: dict = Body(...)):
 
 @app.post("/api/sim/reset")
 def sim_reset(body: dict = Body(default={})):
-    with LOCK:
-        init_db(reset=True, seed_value=body.get("seed"))
-        with dbm.session_scope() as db:
-            st = S.sim(db)
-            st.running = bool(body.get("running", False))
-            return sim_dict(st)
+    """Put this company's loaded carrier, sample or uploaded, back to its first morning. Accounts and other companies are untouched.
+
+    ``network`` (regional or national) switches the size of the sample carrier.
+    """
+    net = body.get("network")
+    if net is not None and net not in seed.NETWORKS:
+        bad("Network is regional or national.")
+    with LOCK, dbm.session_scope() as db:
+        carrier.restart(db, seed_value=body.get("seed"), want="sample" if net else None, network=net)
+        st = S.sim(db)
+        st.running = bool(body.get("running", False))
+        S.log(db, "restart", "The carrier was restarted from its first morning.", actor=auth.actor())
+        return sim_dict(st)
 
 
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
+    """Live updates for one company. The browser's first message is ``{"token": ...}``."""
     await sock.accept()
-    hub.clients.add(sock)
+    cid = None
     try:
+        first = await asyncio.wait_for(sock.receive_text(), timeout=10)
+        try:
+            token = json.loads(first).get("token")
+        except (ValueError, AttributeError):
+            token = None
+        p = await asyncio.to_thread(auth.from_token, token)
+        if p is None or not p.staff:
+            await sock.close(code=4401)
+            return
+        cid = p.company_id
+        hub.join(cid, sock)
         while True:
             await sock.receive_text()
-    except WebSocketDisconnect:
+            hub.touch(cid)
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     except Exception:
         pass
     finally:
-        hub.clients.discard(sock)
+        if cid is not None:
+            hub.leave(cid, sock)
 
 
 # ----------------------------------------------------------------------------- orders
@@ -747,6 +804,27 @@ def signals(db: Session = Depends(get_db), active: bool = True, limit: int = 100
     return [signal_dict(s) for s in db.scalars(qy.limit(limit))]
 
 
+@app.get("/api/weather")
+def real_weather(db: Session = Depends(get_db), outlines: bool = True):
+    """Real weather: whether it is on, what the weather service last said, and the outlines for the map."""
+    st = S.sim(db)
+    rows = db.scalars(select(M.Signal).where(M.Signal.source == weather.SOURCE, M.Signal.active.is_(True), M.Signal.start <= st.now, M.Signal.end > st.now)).all()
+    return {"enabled": bool(st.settings.get("real_weather", False)), "applied": len(rows), **weather.feed.status(),
+            "source": "National Weather Service, api.weather.gov", "refresh_seconds": weather.REFRESH_SECONDS,
+            "clock": "A real alert starts on this run's clock when it is picked up and lasts as long as it has left in the real world.",
+            "effects": [{"event": k, "factor": v} for k, v in weather.EFFECTS.items()], "outlines": weather.geojson(rows) if outlines else None}
+
+
+@app.post("/api/weather/refresh")
+def real_weather_refresh(db: Session = Depends(get_db)):
+    """Ask the weather service again now, and apply every alert in effect, including ones this run already used up."""
+    if not S.sim(db).settings.get("real_weather", False):
+        bad("Real weather is switched off. Switch it on first.")
+    weather.provider.reapply += 1
+    weather.feed.refresh_soon()
+    return weather.feed.status()
+
+
 @app.delete("/api/signals/{sid}")
 def end_signal(sid: int):
     with LOCK, dbm.session_scope() as db:
@@ -798,9 +876,13 @@ def scenario(body: dict = Body(...)):
                             factor=1.0, data={"location_id": stop.location_id, "extra_min": 150}, source="manual")
         elif name == "rush_order":
             cust = db.scalars(select(M.Customer).where(M.Customer.priority == 3)).first() or db.scalars(select(M.Customer)).first()
-            hub_t = db.scalars(select(M.Terminal).where(M.Terminal.kind == "hub")).first()
-            a = min(db.scalars(select(M.Location).where(M.Location.kind == "shipper")), key=lambda l: haversine(l.lon, l.lat, hub_t.lon, hub_t.lat))
+            hub_t = db.scalars(select(M.Terminal).where(M.Terminal.kind == "hub")).first() or db.scalars(select(M.Terminal)).first()
+            ships = db.scalars(select(M.Location).where(M.Location.kind == "shipper")).all() or db.scalars(select(M.Location)).all()
+            a = min(ships, key=lambda l: haversine(l.lon, l.lat, hub_t.lon, hub_t.lat))
             dests = db.scalars(select(M.Location).where(M.Location.kind == "receiver", M.Location.state.in_(("IL", "OH", "NC", "GA")))).all()
+            if S.rates(db).get("home_states") or not dests:  # an uploaded carrier: any dock a real drive away
+                far = [l for l in db.scalars(select(M.Location)) if l.id != a.id and haversine(l.lon, l.lat, a.lon, a.lat) > 150]
+                dests = far or [l for l in db.scalars(select(M.Location)) if l.id != a.id]
             b = rng.choice(dests)
             miles = g.miles(a.lon, a.lat, b.lon, b.lat)
             pu = now + timedelta(hours=3)

@@ -1,21 +1,27 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, apiBase } from "./api";
+import { api, apiBase, getToken } from "./api";
 
 export type Truck = {
   id: number; unit: string; lon: number; lat: number; heading: number; status: string; role: string; phase: string | null;
   trip_id: number | null; trip: string | null; kind: string | null; risk: string; loaded: boolean;
   next: { name: string; eta: string | null; kind: string; lon: number; lat: number } | null;
 };
-export type Sig = { id: number; kind: string; label: string; lon: number | null; lat: number | null; radius_mi: number; factor: number; start: string; end: string; edges: number[]; source: string };
-export type Sim = { now: string; start: string; speed: number; running: boolean; seed: number; settings: any; day: number; days: number; error: string };
+export type Sig = { id: number; kind: string; label: string; lon: number | null; lat: number | null; radius_mi: number; factor: number; start: string; end: string; edges: number[]; source: string;
+  real?: { event: string; severity: string; area: string; headline: string; sender: string; ends: string; url: string } | null };
+export type Sim = { now: string; start: string; speed: number; running: boolean; seed: number; settings: any; day: number; days: number; error: string; network?: string };
 export type Ev = { ts: string; kind: string; entity: string; entity_id: number | null; actor: string; message: string };
 type Live = {
   sim: Sim | null; trucks: Truck[]; signals: Sig[]; openAlerts: number; events: Ev[]; connected: boolean; tickAt: number; meta: any;
   control: (b: { running?: boolean; speed?: number }) => Promise<void>; setSetting: (b: any) => Promise<void>; refresh: () => void;
   toast: (msg: string, bad?: boolean) => void; tip: (term: string) => string;
 };
-const Ctx = createContext<Live>(null as any);
+// Outside the carrier's screens (sign-in, driver and customer pages) there is no live feed; these are harmless stand-ins.
+const NONE: Live = {
+  sim: null, trucks: [], signals: [], openAlerts: 0, events: [], connected: false, tickAt: 0, meta: null,
+  control: async () => {}, setSetting: async () => {}, refresh: () => {}, toast: () => {}, tip: () => "",
+};
+const Ctx = createContext<Live>(NONE);
 export const useLive = () => useContext(Ctx);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
@@ -61,6 +67,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       ws.onopen = () => {
+        ws?.send(JSON.stringify({ token: getToken() }));
         setConnected(true);
         refresh();
         api("/api/meta").then(setMeta).catch(() => {});

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { compact } from "@/lib/api";
 
 export const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)"];
+const DEFAULT_SERIES = SERIES;
 
 function niceMax(v: number): number {
   if (v <= 0) return 1;
@@ -34,7 +35,8 @@ export function BarList({ rows, fmt = compact, color = "var(--s1)", max }: { row
 
 type Pt = { label: string; values: (number | null)[] };
 /** Lines over an ordered axis, one y scale, crosshair tooltip. */
-export function LineChart({ data, series, height = 200, fmt = compact, area = false, yMax }: { data: Pt[]; series: string[]; height?: number; fmt?: (v: number) => string; area?: boolean; yMax?: number }) {
+export function LineChart({ data, series, height = 200, fmt = compact, area = false, yMax, yMin = 0, colors, dashed }: { data: Pt[]; series: string[]; height?: number; fmt?: (v: number) => string; area?: boolean; yMax?: number; yMin?: number; colors?: string[]; dashed?: boolean[] }) {
+  const SERIES = colors || DEFAULT_SERIES;
   const W = 640, H = height, L = 46, R = 14, T = 10, B = 26;
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -42,8 +44,8 @@ export function LineChart({ data, series, height = 200, fmt = compact, area = fa
   const all = data.flatMap((d) => d.values.filter((v): v is number => v != null));
   const max = yMax ?? niceMax(Math.max(1e-9, ...all));
   const x = (i: number) => L + (data.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (data.length - 1));
-  const y = (v: number) => T + (1 - v / max) * (H - T - B);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((k) => k * max);
+  const y = (v: number) => T + (1 - (v - yMin) / (max - yMin)) * (H - T - B);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((k) => yMin + k * (max - yMin));
   const every = Math.ceil(data.length / 8);
   const move = (e: React.MouseEvent) => {
     const r = ref.current!.getBoundingClientRect();
@@ -69,8 +71,8 @@ export function LineChart({ data, series, height = 200, fmt = compact, area = fa
           const path = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
           return (
             <g key={s}>
-              {area && <path d={`${path} L${pts[pts.length - 1][0]} ${y(0)} L${pts[0][0]} ${y(0)} Z`} fill={SERIES[si]} opacity={0.1} />}
-              <path d={path} fill="none" stroke={SERIES[si]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+              {area && <path d={`${path} L${pts[pts.length - 1][0]} ${y(yMin)} L${pts[0][0]} ${y(yMin)} Z`} fill={SERIES[si]} opacity={0.1} />}
+              <path d={path} fill="none" stroke={SERIES[si]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={dashed?.[si] ? "5 5" : undefined} />
               <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={4} fill={SERIES[si]} stroke="#141518" strokeWidth={2} />
             </g>
           );
@@ -180,6 +182,60 @@ export function Frontier({ points, xKey, yKey, xLabel, yLabel, xFmt = compact, y
         ))}
       </svg>
       {hover != null && <div className="tip" style={{ left: `${(x(points[hover][xKey]) / W) * 100}%`, top: `${(y(points[hover][yKey]) / H) * 100}%`, transform: x(points[hover][xKey]) > W * 0.6 ? "translate(-108%,-50%)" : "translate(14px,-50%)" }}>{tipFor(points[hover])}</div>}
+    </div>
+  );
+}
+
+/** Pairs of bars: each group is one entity (its colour), shown before (pale) and after (solid). */
+export function PairBars({ groups, pair, fmt = compact, height = 230, name = "" }: { groups: { label: string; color: string; values: [number, number] }[]; pair: [string, string]; fmt?: (v: number) => string; height?: number; name?: string }) {
+  const W = 640, H = height, L = 52, R = 10, T = 26, B = 30;
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  if (!groups.length) return <div className="empty">Nothing to show yet.</div>;
+  const max = niceMax(Math.max(1e-9, ...groups.flatMap((g) => g.values)));
+  const band = (W - L - R) / groups.length;
+  const bw = Math.min(64, (band - 34) / 2);
+  const y = (v: number) => T + (1 - Math.max(0, v) / max) * (H - T - B);
+  return (
+    <div className="chart">
+      <div className="legend" style={{ marginBottom: 4 }}>
+        <span><i style={{ background: "transparent", border: "1.5px solid var(--ink2)" }} />{pair[0]}</span>
+        <span><i style={{ background: "var(--ink2)" }} />{pair[1]}</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={name}>
+        {[0, 0.5, 1].map((k) => (
+          <g key={k}>
+            <line x1={L} x2={W - R} y1={y(k * max)} y2={y(k * max)} stroke="hsla(0,0%,100%,.08)" />
+            <text x={L - 8} y={y(k * max) + 4} textAnchor="end" fontSize="11" fill="#8e8d89" fontFamily="var(--mono)">{fmt(k * max)}</text>
+          </g>
+        ))}
+        {groups.map((g, gi) => {
+          const cx = L + band * (gi + 0.5);
+          return (
+            <g key={g.label}>
+              {g.values.map((v, j) => {
+                const x0 = j === 0 ? cx - bw - 1 : cx + 1;
+                const h = Math.max(0, y(0) - y(v));
+                const on = hover == null || (hover[0] === gi && hover[1] === j);
+                const r = Math.min(4, h);
+                return (
+                  <g key={j} onMouseEnter={() => setHover([gi, j])} onMouseLeave={() => setHover(null)} opacity={on ? 1 : 0.55}>
+                    <rect x={x0} y={T} width={bw} height={H - T - B} fill="transparent" />
+                    {h > 0 && <path d={`M${x0} ${y(0)} V${y(v) + r} Q${x0} ${y(v)} ${x0 + r} ${y(v)} H${x0 + bw - r} Q${x0 + bw} ${y(v)} ${x0 + bw} ${y(v) + r} V${y(0)} Z`}
+                      fill={g.color} fillOpacity={j === 0 ? 0.22 : 1} stroke={g.color} strokeWidth={j === 0 ? 1.5 : 0} />}
+                    <text x={x0 + bw / 2} y={y(v) - 6} textAnchor="middle" fontSize="11.5" fill="#ecebe8" fontFamily="var(--mono)">{fmt(v)}</text>
+                  </g>
+                );
+              })}
+              <text x={cx} y={H - 9} textAnchor="middle" fontSize="12" fill="#c4c3bf">{g.label}</text>
+            </g>
+          );
+        })}
+      </svg>
+      {hover != null && (
+        <div className="tip" style={{ left: `${((L + band * (hover[0] + 0.5)) / W) * 100}%`, top: 0, transform: "translateX(-50%)" }}>
+          <b>{groups[hover[0]].label}</b>, {pair[hover[1]].toLowerCase()}: <span className="mono">{fmt(groups[hover[0]].values[hover[1]])}</span>
+        </div>
+      )}
     </div>
   );
 }
