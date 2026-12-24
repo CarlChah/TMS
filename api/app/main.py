@@ -67,6 +67,10 @@ app.include_router(data_router)
 for _r in (portal.router, portal.public, portal.admin):
     app.include_router(_r)
 
+from . import driver_api  # noqa: E402
+
+app.include_router(driver_api.router)
+
 
 @app.exception_handler(ValueError)
 @app.exception_handler(TypeError)

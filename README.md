@@ -24,6 +24,7 @@ realistic made-up data with one command.
 | **Planning** | The optimizer. Choose what "best" means (dollars, emissions, service, empty miles, driver home time), solve, compare scenarios, trace trade-off curves, commit |
 | **LTL network** | Six terminals in the Northeast. City routes by day, trailers between terminals overnight, small lanes combined through the Boston hub |
 | **Fleet** | Tractors, trailers, drivers, legal driving hours left, maintenance due |
+| **Driver's phone** | A web page each driver opens on their phone, nothing to install: their trip and stops, legal hours, proof of delivery with a signature and photos, problem reports and messages with dispatch. See [docs/driver.md](docs/driver.md) |
 | **Service** | On-time performance by customer, lane and terminal, and the cause of every late order |
 | **Finance** | Revenue, cost, margin by customer and lane, invoices, driver pay, emissions, and what the backhauls saved |
 | **Learn** | A guided tour, a plain-language glossary, and the optimization models written out in math |

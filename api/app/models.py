@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, Owned
@@ -185,6 +185,11 @@ class Driver(Owned, Base):
     left_home: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     miles: Mapped[float] = mapped_column(Float, default=0.0)
     earnings: Mapped[float] = mapped_column(Float, default=0.0)
+    # phone access: a PIN the dispatcher issues, and whether the driver confirms stops by hand
+    pin_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    pin_set: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # real time, UTC
+    phone_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # real time, UTC
+    hands_on: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Order(Owned, Base):
@@ -404,6 +409,39 @@ class Settlement(Owned, Base):
     hours: Mapped[float] = mapped_column(Float, default=0.0)
     lines: Mapped[list] = mapped_column(JSON, default=list)
     amount: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class Message(Owned, Base):
+    """One line of the conversation between a driver and the dispatch office."""
+
+    __tablename__ = "message"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    driver_id: Mapped[int] = mapped_column(ForeignKey("driver.id"), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)  # simulation time
+    sender: Mapped[str] = mapped_column(String(10))  # driver | dispatch
+    kind: Mapped[str] = mapped_column(String(12), default="chat")  # chat | report
+    body: Mapped[str] = mapped_column(Text)
+    trip_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    read: Mapped[bool] = mapped_column(Boolean, default=False)  # seen by the other side
+    uid: Mapped[str] = mapped_column(String(40), default="", index=True)  # set by the phone, so a resend is not stored twice
+
+
+class Document(Owned, Base):
+    """A picture a driver captured: a signature, freight on the dock, a bill of lading, damage."""
+
+    __tablename__ = "document"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    driver_id: Mapped[int | None] = mapped_column(ForeignKey("driver.id"), nullable=True, index=True)
+    trip_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    stop_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    order_ids: Mapped[list] = mapped_column(JSON, default=list)
+    kind: Mapped[str] = mapped_column(String(16))  # signature | photo
+    mime: Mapped[str] = mapped_column(String(40))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    ts: Mapped[datetime] = mapped_column(DateTime)  # simulation time
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
 class SimState(Owned, Base):

@@ -1,0 +1,15 @@
+{
+  "name": "Harborline Driver",
+  "short_name": "Driver",
+  "description": "Your trip, stops, hours and messages.",
+  "start_url": "/driver",
+  "scope": "/driver",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0d0f",
+  "theme_color": "#0c0d0f",
+  "icons": [
+    { "src": "/driver-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/driver-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
