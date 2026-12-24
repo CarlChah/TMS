@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { fmtT, hrs, num } from "@/lib/api";
+import { fmtRange, fmtT, hrs, num } from "@/lib/api";
 import type { Truck } from "@/lib/live";
 import { MODE_NAME, phaseTone } from "@/lib/portal";
 
@@ -43,7 +43,7 @@ export function EtaLine({ s }: { s: any }) {
   if (!s.active) return null;
   if (s.eta) return (
     <>
-      <span>Estimated delivery <b>{fmtT(s.eta, "full")}</b></span>{" "}
+      <span>Estimated delivery <b>{fmtT(s.eta, "full")}</b>{fmtRange(s.eta_lo, s.eta_hi) && <span className="muted">, likely between {fmtRange(s.eta_lo, s.eta_hi).replace(" to ", " and ")}</span>}</span>{" "}
       <span className={"chip " + (s.eta_late_min > 15 ? "warn" : "good")}>{s.eta_late_min > 15 ? `About ${hrs(s.eta_late_min)} behind` : "On schedule"}</span>
     </>
   );

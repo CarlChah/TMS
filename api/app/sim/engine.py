@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer.hos import HosClock, drive, off_duty, on_duty, required_stop
 from tms_optimizer.ltl import pnd_drive_minutes
 
-from .. import billing, planning, tenant
+from .. import billing, eta, planning, tenant
 from .. import models as M
 from .. import services as S
 from ..geo import graph, haversine, point_at
@@ -36,6 +36,8 @@ LOCK = threading.RLock()
 RISK_RANK = {"ok": 0, "amber": 1, "red": 2}
 
 
+REST_MARGIN = 0.05  # driving within this share of a legal limit may or may not need the rest
+REST_JUMP = 120.0  # minutes: a forecast that moves this much when driving changes a little has a rest stop in the balance
 HOLD_MAX_MIN = 240.0  # how long a truck waits on a dock for its driver to confirm the stop by phone
 
 
@@ -51,6 +53,10 @@ class Engine:
         self.provider = None
         self.signals: list[M.Signal] = []
         self.snapshot_extra: dict = {}
+        self.model: eta.Model | None = None  # what has been learned about arrival times; rebuilt from the database
+        self.model_mark = None
+        self.checked: set[tuple[int, int]] | None = None  # (stop, how far ahead) forecasts already kept for marking
+        self.learning = True
 
     # ------------------------------------------------------------------ public
     def advance(self, db: Session, minutes: float) -> None:
@@ -68,6 +74,7 @@ class Engine:
 
     def reset_cache(self) -> None:
         self.routes.clear()
+        self.model, self.model_mark, self.checked = None, None, None
 
     # ------------------------------------------------------------------ one step
     def _step(self, db: Session, st: M.SimState, dt: float) -> None:
@@ -75,6 +82,7 @@ class Engine:
         t1 = t0 + timedelta(minutes=dt)
         c = S.costs(db)
         auto = bool(st.settings.get("autopilot", True))
+        self.learning = bool(st.settings.get("learned_eta", True))
         # hold strong references so the session's identity map serves db.get without a query
         self._keep = (db.scalars(select(M.Tractor)).all(), db.scalars(select(M.Driver)).all(),
                       db.scalars(select(M.Trip).where(M.Trip.status == "in_progress")).all())
@@ -400,6 +408,8 @@ class Engine:
                     continue
                 route = self._route(trip, stt, stop)
                 stt["leg_miles"] = route["miles"]
+                if self.learning and (stt.get("obs") or {}).get("leg") != stt["leg"]:
+                    self._leg_begins(trip, stt, stop, t, c)
                 lon, lat, eid, heading = point_at(route, stt["progress"])
                 mph, f, cause = self.speed(trip, eid, lon, lat, c)
                 can = min(left, clock.drive_left(), 5.0)
@@ -513,6 +523,14 @@ class Engine:
         stop.actual_arrive = t
         stop.status = "arrived"
         stop.eta = t
+        stop.eta_lo = stop.eta_hi = None
+        obs = stt.get("obs")
+        if obs and obs.get("leg") == stt.get("leg"):
+            obs["drive"] = round(trip.drive_min - obs["drive0"], 2)
+            obs["miles"] = round(stt.get("leg_miles", stop.miles), 1)
+        if self.learning:
+            for ck in db.scalars(select(M.EtaCheck).where(M.EtaCheck.stop_id == stop.id, M.EtaCheck.actual.is_(None))):
+                ck.actual = t
         tractor.lon, tractor.lat = stop.lon, stop.lat
         if stop.window_close is not None:
             stop.late_min = round(max(0.0, _min(t, stop.window_close)), 1)
@@ -545,11 +563,12 @@ class Engine:
             d = stt.setdefault("delay", {})
             d["dock"] = d.get("dock", 0.0) + actual - base
         total = actual + extra
-        stt.update({"phase": "dwell", "remaining": total, "length": total, "dwell_start": t.isoformat()})
+        stt.update({"phase": "dwell", "remaining": total, "length": total, "dwell_start": t.isoformat(), "dock_extra": extra})
 
     def _depart(self, db, trip, stop, stt, tractor, driver, t, c, clock) -> None:
         stop.actual_depart = t
         stop.status = "done"
+        self._leg_ends(db, trip, stop, stt, t)
         free = S.rates(db)["detention"]["free_min"]
         on_site = _min(t, max(stop.actual_arrive, stop.window_open) if stop.window_open and stop.kind != "terminal" else stop.actual_arrive)
         if stop.kind in ("pickup", "delivery") and trip.kind == "ftl":
@@ -708,52 +727,147 @@ class Engine:
             tot += 1.0 / max(3.0, mph)
         return n / tot
 
+    # ------------------------------------------------------------------ learning from finished legs
+    def _leg_begins(self, trip: M.Trip, stt: dict, stop: M.Stop, t: datetime, c: dict) -> None:
+        """Note what was known when the truck set off on a leg: the time, and what the plan said it would take."""
+        miles = stt.get("leg_miles", stop.miles)
+        stt["obs"] = {"leg": stt["leg"], "t0": t.isoformat(), "drive0": round(trip.drive_min, 2), "plan": round(self._plan_minutes(trip, miles, c), 2)}
+
+    @staticmethod
+    def _plan_minutes(trip: M.Trip, miles: float, c: dict) -> float:
+        return pnd_drive_minutes(miles, c["city_mph"]) if trip.kind == "pnd" else miles / c["mph"] * 60.0
+
+    def _leg_ends(self, db: Session, trip: M.Trip, stop: M.Stop, stt: dict, t: datetime) -> None:
+        """The truck has left a stop: keep what the carrier saw of the leg into it and the time spent there."""
+        obs = stt.pop("obs", None)
+        if not self.learning or not obs or obs.get("leg") != stt.get("leg") or "drive" not in obs or stop.actual_arrive is None:
+            return
+        early = _min(stop.window_open, stop.actual_arrive) if stop.window_open and stop.kind in ("pickup", "delivery") else 0.0
+        db.add(M.EtaLeg(trip_kind=trip.kind, stop_kind=stop.kind, place=stop.location_id or -(stop.terminal_id or 0), lon=stop.lon, lat=stop.lat,
+                        miles=obs.get("miles", stop.miles), depart=datetime.fromisoformat(obs["t0"]), arrive=stop.actual_arrive, leave=t,
+                        drive_min=obs["drive"], plan_min=obs["plan"], dwell_plan=stop.dwell_min, early_min=round(max(0.0, early), 1),
+                        stay_min=round(_min(t, stop.actual_arrive), 1)))
+
+    def _model(self, db: Session, t1: datetime) -> eta.Model:
+        """What has been learned so far, refitted once an hour of the carrier's clock."""
+        mark = int(t1.timestamp() // 3600)
+        if self.model is None or self.model_mark != mark:
+            db.flush()
+            self.model, self.model_mark = eta.load(db, t1), mark
+        return self.model
+
+    # ------------------------------------------------------------------ ETA and risk
+    def _dock(self, trip: M.Trip, stop: M.Stop, t: datetime, clock: HosClock, m: eta.Model | None) -> tuple[datetime, HosClock]:
+        """Leave time and driver clock after a stop the truck has not reached yet."""
+        if m is None:
+            if stop.window_open and t < stop.window_open and trip.kind == "ftl":
+                clock = off_duty(clock, _min(stop.window_open, t))
+                t = stop.window_open
+            return t + timedelta(minutes=stop.dwell_min), on_duty(clock, stop.dwell_min)
+        if stop.window_open and t < stop.window_open and stop.kind in ("pickup", "delivery"):
+            early = _min(stop.window_open, t)
+            wait = early * m.wait_share(trip.kind, early, 1.0 if trip.kind == "ftl" else 0.0)
+            if wait > 1:
+                clock = off_duty(clock, wait)
+                t += timedelta(minutes=wait)
+        dwell = m.dock_minutes(trip.kind, stop.kind, stop.location_id or -(stop.terminal_id or 0), stop.dwell_min)
+        return t + timedelta(minutes=dwell), on_duty(clock, dwell)
+
+    def _forecast(self, trip: M.Trip, stt: dict, clock: HosClock, t1: datetime, c: dict, mph_live: float | None, m: eta.Model | None,
+                  honest: bool, stretch: float = 1.0) -> dict[int, datetime]:
+        """When the truck will reach each stop still ahead of it.
+
+        ``m`` is what has been learned from past trips, or None for the plain estimate. ``honest`` keeps the
+        estimate to what a dispatcher could know: at a dock it counts the planned time, not how long this
+        particular visit will turn out to take. ``stretch`` scales the driving still to do, to ask "what if it
+        runs a little faster or slower": near a legal limit that can add or remove a ten-hour rest.
+        """
+        t = t1
+        out: dict[int, datetime] = {}
+        ph = stt.get("phase")
+        for stop in trip.stops:
+            if stop.status == "done":
+                continue
+            place = stop.location_id or -(stop.terminal_id or 0)
+            if stop.seq == stt.get("leg"):
+                if ph in ("break", "rest", "restart", "breakdown"):
+                    t += timedelta(minutes=stt.get("remaining", 0.0))
+                    if ph != "breakdown":
+                        clock = off_duty(clock, stt.get("length", 30.0))
+                if stop.status == "arrived":
+                    arr = stop.actual_arrive
+                    dwell = m.dock_minutes(trip.kind, stop.kind, place, stop.dwell_min) if m is not None else stop.dwell_min
+                    if ph == "waiting" and stop.window_open:
+                        t = max(t, stop.window_open) + timedelta(minutes=dwell)
+                    elif ph == "dwell" and honest and stt.get("dwell_start"):
+                        spent = _min(t1, datetime.fromisoformat(stt["dwell_start"]))
+                        t += timedelta(minutes=max(0.0, dwell + float(stt.get("dock_extra") or 0.0) - spent))
+                    else:
+                        t += timedelta(minutes=stt.get("remaining", 0.0) if ph == "dwell" else 0.0)
+                else:
+                    left = max(0.0, stt.get("leg_miles", stop.miles) - stt.get("progress", 0.0))
+                    wheel = left / (mph_live or c["mph"]) * 60.0 * stretch
+                    el, clock, _ = drive(clock, wheel)
+                    t += timedelta(minutes=el)
+                    arr = t
+                    t, clock = self._dock(trip, stop, t, clock, m)
+            else:
+                wheel = self._plan_minutes(trip, stop.miles, c)
+                if m is not None:
+                    wheel = m.leg_minutes(trip.kind, wheel, stop.miles)
+                el, clock, _ = drive(clock, wheel * stretch)
+                t += timedelta(minutes=el)
+                arr = t
+                t, clock = self._dock(trip, stop, t, clock, m)
+            out[stop.id] = arr
+        return out
+
     def _eta_and_risk(self, db: Session, t1: datetime, c: dict, auto: bool, st: M.SimState) -> None:
+        learn = self.learning
+        m = self._model(db, t1) if learn else None
+        if learn and self.checked is None:
+            self.checked = {(sid, b) for sid, b in db.execute(select(M.EtaCheck.stop_id, M.EtaCheck.bucket).where(M.EtaCheck.actual.is_(None)))}
         for trip in db.scalars(select(M.Trip).where(M.Trip.status == "in_progress")):
             stt = trip.state or {}
             driver = db.get(M.Driver, trip.driver_id)
             clock = planning.load_clock(driver, t1)
-            t = t1
             worst = "ok"
             worst_stop = None
-            ph = stt.get("phase")
+            mph_live = None
+            leg = stt.get("leg")
+            if leg is not None and leg < len(trip.stops) and trip.stops[leg].status == "pending":
+                mph_live = self.eta_factor(trip, stt, trip.stops[leg], c)
+            base = self._forecast(trip, stt, clock, t1, c, mph_live, None, learn)
+            best = self._forecast(trip, stt, clock, t1, c, mph_live, m, True) if m is not None and m.n_legs else base
+            quick = slow = None
+            if learn and trip.kind != "pnd":
+                quick = self._forecast(trip, stt, clock, t1, c, mph_live, m, True, 1 - REST_MARGIN)
+                slow = self._forecast(trip, stt, clock, t1, c, mph_live, m, True, 1 + REST_MARGIN)
             for stop in trip.stops:
-                if stop.status == "done":
+                if stop.id not in base:
                     continue
-                if stop.seq == stt.get("leg"):
-                    if ph in ("break", "rest", "restart", "breakdown"):
-                        t += timedelta(minutes=stt.get("remaining", 0.0))
-                        if ph != "breakdown":
-                            clock = off_duty(clock, stt.get("length", 30.0))
-                    if stop.status == "arrived":
-                        arr = stop.actual_arrive
-                        if ph == "waiting" and stop.window_open:
-                            t = max(t, stop.window_open) + timedelta(minutes=stop.dwell_min)
-                        else:
-                            t += timedelta(minutes=stt.get("remaining", 0.0) if ph == "dwell" else 0.0)
-                    else:
-                        left = max(0.0, stt.get("leg_miles", stop.miles) - stt.get("progress", 0.0))
-                        mph = self.eta_factor(trip, stt, stop, c)
-                        el, clock, _ = drive(clock, left / mph * 60.0)
-                        t += timedelta(minutes=el)
-                        arr = t
-                        if stop.window_open and t < stop.window_open and trip.kind == "ftl":
-                            clock = off_duty(clock, _min(stop.window_open, t))
-                            t = stop.window_open
-                        clock = on_duty(clock, stop.dwell_min)
-                        t += timedelta(minutes=stop.dwell_min)
+                arr = best[stop.id]
+                stop.eta, stop.eta_base = arr, base[stop.id]
+                if stop.status != "pending":
+                    stop.eta_lo = stop.eta_hi = None
+                    continue
+                if learn:
+                    ahead = _min(arr, t1)
+                    stop.eta_lo, stop.eta_hi = eta.clamp_range(arr, m.spread(trip.kind, ahead), t1)
+                    if quick is not None and stop.eta_lo is not None:
+                        # a rest stop the driver may or may not need before this stop: the range has to hold both outcomes
+                        if _min(arr, quick[stop.id]) > REST_JUMP:
+                            stop.eta_lo = min(stop.eta_lo, max(t1, quick[stop.id]))
+                        if _min(slow[stop.id], arr) > REST_JUMP:
+                            stop.eta_hi = max(stop.eta_hi, slow[stop.id])
+                    key = (stop.id, eta.bucket(ahead))
+                    if key not in self.checked:
+                        self.checked.add(key)
+                        db.add(M.EtaCheck(stop_id=stop.id, trip_kind=trip.kind, made=t1, bucket=key[1], base=base[stop.id], learned=arr,
+                                          lo=stop.eta_lo, hi=stop.eta_hi, history=m.n_legs))
                 else:
-                    wheel = pnd_drive_minutes(stop.miles, c["city_mph"]) if trip.kind == "pnd" else stop.miles / c["mph"] * 60.0
-                    el, clock, _ = drive(clock, wheel)
-                    t += timedelta(minutes=el)
-                    arr = t
-                    if stop.window_open and t < stop.window_open and trip.kind == "ftl":
-                        clock = off_duty(clock, _min(stop.window_open, t))
-                        t = stop.window_open
-                    clock = on_duty(clock, stop.dwell_min)
-                    t += timedelta(minutes=stop.dwell_min)
-                stop.eta = arr
-                if stop.window_close is not None and stop.kind in ("pickup", "delivery") and stop.status == "pending" and not stop.rescheduled:
+                    stop.eta_lo = stop.eta_hi = None
+                if stop.window_close is not None and stop.kind in ("pickup", "delivery") and not stop.rescheduled:
                     slack = _min(stop.window_close, arr)
                     risk = "red" if slack < -5 else ("amber" if slack < 30 else "ok")
                     if RISK_RANK[risk] > RISK_RANK[worst]:
@@ -765,6 +879,8 @@ class Engine:
             elif worst == "ok" and prev != "ok":
                 for a in db.scalars(select(M.Alert).where(M.Alert.trip_id == trip.id, M.Alert.status == "open", M.Alert.kind == "late_risk")):
                     a.status, a.resolution, a.resolved_at = "cleared", "Back on schedule.", t1
+        if learn and len(self.checked) > 50000:
+            self.checked = None
 
     def _raise_late_alert(self, db, trip, stop, risk, t1, c, auto, st) -> None:
         late = max(0.0, _min(stop.eta, stop.window_close))
@@ -773,6 +889,9 @@ class Engine:
         why = {"traffic": "traffic", "weather": "weather", "dock": "a dock delay", "breakdown": "the breakdown", "": "a tight schedule"}.get(cause, cause)
         msg = (f"{trip.number} will reach {stop.name} about {late / 60:.1f} h after its window closes ({why})." if risk == "red"
                else f"{trip.number} is cutting it close at {stop.name}: ETA {stop.eta:%H:%M}, window closes {stop.window_close:%H:%M} ({why}).")
+        if stop.eta_lo is not None and stop.eta_hi is not None and _min(stop.eta_hi, stop.eta_lo) >= 10:
+            msg += f" Likely arrival between {stop.eta_lo:%H:%M} and {stop.eta_hi:%a %H:%M}." if stop.eta_hi.date() != stop.eta_lo.date() \
+                else f" Likely arrival between {stop.eta_lo:%H:%M} and {stop.eta_hi:%H:%M}."
         new_close = stop.eta + timedelta(minutes=45)
         options = [{"action": "reschedule", "label": f"Move the appointment to {new_close:%a %H:%M} and tell the customer", "cost": 0.0,
                     "detail": "The customer is told now, not at the dock. The load still counts as late in the service figures."}]
@@ -901,6 +1020,10 @@ class Engine:
                 billing.settle_trip(db, trip, driver, S.costs(db))
         for a in db.scalars(select(M.Alert).where(M.Alert.trip_id == trip.id, M.Alert.status == "open")):
             a.status, a.resolution, a.resolved_at = "cleared", "Trip withdrawn.", t1
+        ids = [s.id for s in trip.stops if s.id]
+        if ids:  # forecasts for stops that will now never happen cannot be marked
+            for ck in db.scalars(select(M.EtaCheck).where(M.EtaCheck.stop_id.in_(ids), M.EtaCheck.actual.is_(None))):
+                db.delete(ck)
         S.log(db, "trip_cancelled", f"{trip.number} withdrawn: {reason}.", "trip", trip.id, actor, ts=t1)
         st = S.sim(db)
         st.counters["ftl_dirty"] = True

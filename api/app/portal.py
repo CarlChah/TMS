@@ -140,6 +140,7 @@ def _live(db: Session, o: M.Order) -> dict | None:
         final = next((s for s in ahead if s.kind == "delivery" and o.id in (s.order_ids or [])), None)
         out = {"trip_status": t.status, "heading_to": mine.kind, "next_stop": {"name": mine.name if mine.kind != "relocate" else "", "lon": mine.lon, "lat": mine.lat,
                "eta": iso(mine.eta or mine.planned_arrive)}, "delivery_eta": iso((final.eta or final.planned_arrive) if final else None),
+               "delivery_eta_lo": iso(final.eta_lo if final else None), "delivery_eta_hi": iso(final.eta_hi if final else None),
                "stops_before": 0, "truck": None, "route": [], "driver": "", "delay": None}
         if t.status != "in_progress":
             return out
@@ -205,6 +206,8 @@ def _detail(db: Session, o: M.Order, private: bool) -> dict:
     if o.status == "brokered":
         eta = ((o.rate or {}).get("broker") or {}).get("deliver")
     d["eta"] = None if o.status in DONE else eta
+    ranged = d["eta"] and o.status != "brokered" and live and live.get("trip_status") == "in_progress"
+    d["eta_lo"], d["eta_hi"] = (live.get("delivery_eta_lo"), live.get("delivery_eta_hi")) if ranged else (None, None)
     promised = o.delivery_close
     d["eta_late_min"] = round(max(0.0, (datetime.fromisoformat(d["eta"]) - promised).total_seconds() / 60)) if d["eta"] else 0
     d["live"] = live

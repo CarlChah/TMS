@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fmtT, money, num, parseT } from "@/lib/api";
+import { fmtRange, fmtT, money, num, parseT } from "@/lib/api";
 import { Offline, SignedOut, dapi, flush, picture, previewId, queued, sendOrQueue, signIn, signOut, signedIn, uid } from "@/lib/driver";
 import { ConfirmSheet, InspectSheet, ReportSheet } from "./sheets";
 
@@ -261,7 +261,7 @@ function Hero({ trip, open, paused }: { trip: any; open: (s: any) => void; pause
     tone = "wait";
   } else if (ph === "driving") {
     title = `Driving to ${s.name}`;
-    sub = `${num(trip.leg_miles_left)} mi to go${s.eta ? ` · arriving about ${fmtT(s.eta)}` : ""}${s.loaded ? " · loaded" : " · empty"}`;
+    sub = `${num(trip.leg_miles_left)} mi to go${s.eta ? ` · arriving about ${fmtT(s.eta)}${fmtRange(s.eta_lo, s.eta_hi) ? ` (likely ${fmtRange(s.eta_lo, s.eta_hi)})` : ""}` : ""}${s.loaded ? " · loaded" : " · empty"}`;
   } else if (ph === "dwell") {
     title = `At the dock: ${s.name}`;
     sub = s.pod?.confirmed && !(trip.remaining_min > 0) ? "Confirmed. Rolling as soon as the clock moves." : trip.remaining_min > 0 ? `${s.kind === "delivery" ? "Unloading" : s.kind === "pickup" ? "Loading" : "Working the freight"}, about ${dur(trip.remaining_min)} left.` : "Finishing up.";
@@ -319,7 +319,7 @@ function StopCard({ s, now, open }: { s: any; now: boolean; open: (x: any) => vo
   const [show, setShow] = useState(false);
   const cls = s.status === "done" ? (s.late_min > 1 ? "late" : "done") : now || s.status === "arrived" ? "now" : "";
   const pod = s.pod;
-  const when = s.actual_arrive ? `Arrived ${fmtT(s.actual_arrive)}${s.actual_depart ? `, left ${fmtT(s.actual_depart, "time")}` : ""}` : s.eta ? `Arriving about ${fmtT(s.eta)}` : `Planned ${fmtT(s.planned_arrive)}`;
+  const when = s.actual_arrive ? `Arrived ${fmtT(s.actual_arrive)}${s.actual_depart ? `, left ${fmtT(s.actual_depart, "time")}` : ""}` : s.eta ? `Arriving about ${fmtT(s.eta)}${s.status === "pending" && fmtRange(s.eta_lo, s.eta_hi) ? `, likely ${fmtRange(s.eta_lo, s.eta_hi)}` : ""}` : `Planned ${fmtT(s.planned_arrive)}`;
   return (
     <div className={"dv-stop " + cls}>
       <div className="row between" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>

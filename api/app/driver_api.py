@@ -168,6 +168,7 @@ def _stop(db: Session, s: M.Stop, now: datetime, orders: dict[int, M.Order]) -> 
             notes.append("No dock: use the liftgate")
     return {"id": s.id, "seq": s.seq, "kind": s.kind, "name": s.name, "city": f"{loc.city}, {loc.state}" if loc else "", "lon": s.lon, "lat": s.lat,
             "window_open": iso(s.window_open), "window_close": iso(s.window_close), "planned_arrive": iso(s.planned_arrive), "eta": iso(s.eta),
+            "eta_lo": iso(s.eta_lo), "eta_hi": iso(s.eta_hi),
             "actual_arrive": iso(s.actual_arrive), "actual_depart": iso(s.actual_depart), "status": s.status, "late_min": s.late_min,
             "detention_min": s.detention_min, "miles": round(s.miles, 1), "loaded": s.loaded, "rescheduled": s.rescheduled, "notes": notes,
             "orders": [_order_brief(orders[i]) for i in ids if i in orders], "drops": len(drops),

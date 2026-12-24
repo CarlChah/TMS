@@ -1,6 +1,7 @@
 "use client";
 import { BarList, Columns, LineChart, Legend } from "@/components/charts";
 import { useDetail } from "@/components/details";
+import EtaAccuracy from "@/components/EtaAccuracy";
 import { Loading, Term, Tile } from "@/components/ui";
 import { num, useApi } from "@/lib/api";
 
@@ -53,6 +54,7 @@ export default function Service() {
           </table>
         )}
       </div>
+      <EtaAccuracy />
       {detail.node}
     </div>
   );

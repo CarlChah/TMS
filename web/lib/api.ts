@@ -126,6 +126,12 @@ export function fmtT(s?: string | null, mode: "full" | "time" | "day" | "short" 
   if (mode === "full") return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hm}`;
   return `${DOW[d.getUTCDay()]} ${hm}`;
 }
+/** The likely arrival range, "13:05 to 13:50", or with the day when it runs past midnight. Empty until the system has history to base it on. */
+export function fmtRange(lo?: string | null, hi?: string | null): string {
+  const a = parseT(lo), b = parseT(hi);
+  if (!a || !b || b.getTime() - a.getTime() < 10 * 60000) return "";
+  return `${fmtT(lo, "time")} to ${a.getUTCDate() === b.getUTCDate() ? fmtT(hi, "time") : fmtT(hi)}`;
+}
 export const money = (v?: number | null, digits = 0) =>
   v == null || isNaN(v) ? "" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const num = (v?: number | null, digits = 0) =>

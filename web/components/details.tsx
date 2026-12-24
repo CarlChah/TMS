@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { STAGE_LABEL, api, fmtT, hrs, money, num, useApi } from "@/lib/api";
+import { STAGE_LABEL, api, fmtRange, fmtT, hrs, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 import { copyText } from "@/lib/portal";
 import { DocThumbs } from "./DriverPhone";
@@ -62,7 +62,7 @@ export function StopList({ stops, orders }: { stops: any[]; orders?: Record<numb
             </div>
             <div className="small ink2">
               {s.window_open && <>Window {fmtT(s.window_open)} to {fmtT(s.window_close, "time")} · </>}
-              {s.actual_arrive ? <>arrived {fmtT(s.actual_arrive)}{s.actual_depart ? <>, left {fmtT(s.actual_depart, "time")}</> : ""}</> : s.eta ? <>ETA {fmtT(s.eta)}</> : <>planned {fmtT(s.planned_arrive)}</>}
+              {s.actual_arrive ? <>arrived {fmtT(s.actual_arrive)}{s.actual_depart ? <>, left {fmtT(s.actual_depart, "time")}</> : ""}</> : s.eta ? <>ETA {fmtT(s.eta)}{fmtRange(s.eta_lo, s.eta_hi) && <span className="muted" title="8 arrivals in 10 have fallen inside this range, judged from this carrier's own past trips"> (likely {fmtRange(s.eta_lo, s.eta_hi)})</span>}</> : <>planned {fmtT(s.planned_arrive)}</>}
               {s.late_min > 1 && <span style={{ color: "var(--bad2)" }}> · {hrs(s.late_min)} late</span>}
               {s.detention_min > 0 && <span style={{ color: "var(--warn2)" }}> · {hrs(s.detention_min)} detention</span>}
               {s.rescheduled && <span className="muted"> · appointment moved</span>}
