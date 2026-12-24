@@ -1,7 +1,7 @@
 "use client";
 import maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
-import type { Sig, Truck } from "@/lib/live";
+import { useLive, type Sig, type Truck } from "@/lib/live";
 
 type Terminal = { code: string; name: string; lon: number; lat: number; kind: string };
 export type Overlay = { points: number[][]; color?: string; dashed?: boolean; width?: number };
@@ -209,6 +209,19 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
     (m.getSource("overlays") as maplibregl.GeoJSONSource)?.setData(fc((overlays || []).filter((o) => o.points.length > 1).map((o) => ({ type: "Feature", properties: { color: o.color || "#4b92f1", width: o.width || 2 }, geometry: { type: "LineString", coordinates: o.points } }))));
   }
 
+  // An uploaded carrier can be anywhere in the country: frame its own network instead of the sample's.
+  const { meta } = useLive();
+  const fitKey = meta?.source === "upload" ? JSON.stringify(focus === "northeast" && terminals.length ? terminals.map((t) => [t.lon, t.lat]) : meta.bounds) : "";
+  useEffect(() => {
+    if (!fitKey || !map.current) return;
+    const v = JSON.parse(fitKey);
+    if (!v) return;
+    const pts: number[][] = v;
+    const lons = pts.map((p) => p[0]), lats = pts.map((p) => p[1]);
+    const w = Math.min(...lons), e = Math.max(...lons), s = Math.min(...lats), n = Math.max(...lats);
+    const pad = Math.max(0.6, (e - w) * 0.08, (n - s) * 0.08);
+    map.current.fitBounds([[w - pad, s - pad], [e + pad, n + pad]], { padding: 24, duration: 0 });
+  }, [fitKey, focus]);
   useEffect(() => { target(trucks); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [trucks]);
   useEffect(() => { draw(cur.current); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selected]);
   const sigKey = signals.map((s) => s.id).join(",");

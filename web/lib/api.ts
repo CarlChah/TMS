@@ -56,6 +56,27 @@ export async function api<T = any>(path: string, opts?: { method?: string; body?
   return res.json();
 }
 
+/** Headers that identify the signed-in person, for requests that cannot go through `api()` (file bodies, downloads). */
+export function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: "Bearer " + token } : {};
+}
+
+/** Download a file from the API. A plain link cannot carry the sign-in, so the file is fetched and then saved. */
+export async function download(path: string, fallbackName = "download"): Promise<void> {
+  const res = await fetch(apiBase() + path, { headers: authHeaders(), cache: "no-store" });
+  if (!res.ok) throw new ApiError(`The server answered ${res.status}.`, res.status);
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = m ? decodeURIComponent(m[1]) : fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 /** Fetch a path, and fetch it again every `refreshMs` while the page is visible. */
 export function useApi<T = any>(path: string | null, refreshMs = 0): { data: T | undefined; error: string; loading: boolean; reload: () => void } {
   const [data, setData] = useState<T | undefined>(undefined);

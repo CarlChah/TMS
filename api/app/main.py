@@ -22,6 +22,7 @@ from . import services as S
 from .geo import graph, haversine
 from .glossary import GLOSSARY
 from .rating import rate_order
+from .data_api import router as data_router
 from .runtime import hub, sim_dict, snapshot
 from .sim import engine as engine_mod
 from .sim.engine import LOCK, engine
@@ -58,9 +59,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Harborline TMS", version="1.1.0", lifespan=lifespan, dependencies=[Depends(auth.gate)],
               description="Transportation management for an asset-owned carrier: orders, planning, dispatch, live operations and billing.")
-app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["Content-Disposition"])
 app.include_router(auth.router)
 get_db = dbm.get_db
+app.include_router(data_router)
 
 
 @app.exception_handler(ValueError)
@@ -147,7 +150,9 @@ def health():
 @app.get("/api/meta")
 def meta(db: Session = Depends(get_db)):
     co = S.company(db)
-    return {"company": co.name, "terminals": [{"id": t.id, "code": t.code, "name": t.name, "city": t.city, "state": t.state, "lon": t.lon, "lat": t.lat,
+    pts = [(t.lon, t.lat) for t in db.scalars(select(M.Terminal))] + [(l.lon, l.lat) for l in db.scalars(select(M.Location))]
+    bounds = [[min(p[0] for p in pts), min(p[1] for p in pts)], [max(p[0] for p in pts), max(p[1] for p in pts)]] if pts else None
+    return {"company": co.name, "source": carrier.source(db), "bounds": bounds, "terminals": [{"id": t.id, "code": t.code, "name": t.name, "city": t.city, "state": t.state, "lon": t.lon, "lat": t.lat,
                                                "kind": t.kind, "ltl": t.ltl, "doors": t.doors} for t in db.scalars(select(M.Terminal))],
             "goals": [g for k, g in GOALS.items() if k != "co2_kg"], "scenarios": [{"id": k, **v} for k, v in SCENARIOS.items()],
             "sim": sim_dict(S.sim(db)), "costs": S.costs(db), "rates": S.rates(db), "glossary": GLOSSARY,
@@ -230,11 +235,13 @@ def sim_settings(body: dict = Body(...)):
 
 @app.post("/api/sim/reset")
 def sim_reset(body: dict = Body(default={})):
-    """Put this company's carrier back at its first morning. Accounts and other companies are untouched."""
+    """Put this company's loaded carrier, sample or uploaded, back to its first morning. Accounts and other companies are untouched."""
     with LOCK, dbm.session_scope() as db:
-        carrier.load_sample(db, body.get("seed"), running=bool(body.get("running", False)))
+        carrier.restart(db, seed_value=body.get("seed"))
+        st = S.sim(db)
+        st.running = bool(body.get("running", False))
         S.log(db, "restart", "The carrier was restarted from its first morning.", actor=auth.actor())
-        return sim_dict(S.sim(db))
+        return sim_dict(st)
 
 
 @app.websocket("/ws")
@@ -823,9 +830,13 @@ def scenario(body: dict = Body(...)):
                             factor=1.0, data={"location_id": stop.location_id, "extra_min": 150}, source="manual")
         elif name == "rush_order":
             cust = db.scalars(select(M.Customer).where(M.Customer.priority == 3)).first() or db.scalars(select(M.Customer)).first()
-            hub_t = db.scalars(select(M.Terminal).where(M.Terminal.kind == "hub")).first()
-            a = min(db.scalars(select(M.Location).where(M.Location.kind == "shipper")), key=lambda l: haversine(l.lon, l.lat, hub_t.lon, hub_t.lat))
+            hub_t = db.scalars(select(M.Terminal).where(M.Terminal.kind == "hub")).first() or db.scalars(select(M.Terminal)).first()
+            ships = db.scalars(select(M.Location).where(M.Location.kind == "shipper")).all() or db.scalars(select(M.Location)).all()
+            a = min(ships, key=lambda l: haversine(l.lon, l.lat, hub_t.lon, hub_t.lat))
             dests = db.scalars(select(M.Location).where(M.Location.kind == "receiver", M.Location.state.in_(("IL", "OH", "NC", "GA")))).all()
+            if S.rates(db).get("home_states") or not dests:  # an uploaded carrier: any dock a real drive away
+                far = [l for l in db.scalars(select(M.Location)) if l.id != a.id and haversine(l.lon, l.lat, a.lon, a.lat) > 150]
+                dests = far or [l for l in db.scalars(select(M.Location)) if l.id != a.id]
             b = rng.choice(dests)
             miles = g.miles(a.lon, a.lat, b.lon, b.lat)
             pu = now + timedelta(hours=3)

@@ -6,3 +6,4 @@ pydantic>=2.7
 highspy>=1.7
 ortools>=9.10
 numpy>=1.26
+openpyxl>=3.1

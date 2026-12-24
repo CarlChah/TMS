@@ -57,7 +57,7 @@ export default function Learn() {
           </div></div>
           <div className="panel"><div className="ph"><h3>What is simulated</h3></div><div className="pb ink2">
             <p style={{ marginTop: 0 }}>The sample company, its customers, orders, drivers and all signals are generated from a seed, so the same demo replays the same way. Distances come from a real highway graph (Natural Earth, public domain), not straight lines.</p>
-            <p style={{ marginBottom: 0 }}>The sample data enters through the same import path a real company&apos;s spreadsheet will use, and every record carries a company id, so accounts and uploads can be added without reshaping the data.</p>
+            <p style={{ marginBottom: 0 }}>The sample data enters through the same import path as a real company&apos;s spreadsheet. On the <a href="/data">Your data</a> screen you can download the Excel template, upload your own terminals, trucks and orders, and run every screen on them. The sample carrier stays one click away.</p>
           </div></div>
         </div>
       )}

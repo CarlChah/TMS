@@ -2,7 +2,9 @@
 
 A company is created once, when someone signs up or tries the demo, and keeps
 its row for good. Its carrier data (terminals, trucks, orders, the clock) can
-be replaced: by restarting the sample, or by an upload.
+be replaced: by restarting, by an upload, or by switching back to the sample.
+``replace_carrier`` is the one place that swap happens. It keeps the company
+row, its people and its stored upload, and replaces everything else it owns.
 """
 from __future__ import annotations
 
@@ -12,14 +14,14 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from . import config, importer, seed, tenant
+from . import config, importer, seed, tenant, workbook
 from . import models as M
 from . import services as S
 from .db import Base, Owned
 from .geo import graph
 
-# Rows that belong to the account, not to the carrier dataset, and so survive a restart.
-ACCOUNT_TABLES = {"user", "invite"}
+# Rows that belong to the account, not to the loaded carrier, and so survive a restart.
+ACCOUNT_TABLES = {"user", "invite", "dataset"}
 
 
 def utcnow() -> datetime:
@@ -35,20 +37,32 @@ def blank_company(db: Session, account_name: str = "", kind: str = "account") ->
     return co
 
 
+def stored(db: Session) -> M.StoredDataset | None:
+    """The company's saved upload, if it has one."""
+    return db.scalars(select(M.StoredDataset).order_by(M.StoredDataset.id.desc())).first()
+
+
+def source(db: Session) -> str:
+    """"sample" or "upload": what the loaded carrier came from."""
+    co = S.company(db)
+    return ((co.settings or {}).get("source") if co else None) or "sample"
+
+
 def _owned_tables() -> list:
     names = {m.class_.__tablename__ for m in Base.registry.mappers if issubclass(m.class_, Owned)}
-    return [t for t in reversed(Base.metadata.sorted_tables) if t.name in names]
+    return [t for t in reversed(Base.metadata.sorted_tables) if t.name in names]  # children before the rows they point to
 
 
 def clear_carrier(db: Session, company_id: int, everything: bool = False) -> None:
-    """Delete a company's carrier data. ``everything`` also removes its people, for deleting the company."""
+    """Delete a company's loaded carrier. ``everything`` also removes its people and stored upload, for deleting the company."""
     from .sim import engine as eng
 
     db.flush()
-    for t in _owned_tables():
-        if t.name in ACCOUNT_TABLES and not everything:
-            continue
-        db.execute(delete(t).where(t.c.company_id == company_id))
+    with tenant.system():
+        for t in _owned_tables():
+            if t.name in ACCOUNT_TABLES and not everything:
+                continue
+            db.execute(delete(t).where(t.c.company_id == company_id))
     db.expire_all()
     eng.forget(company_id)
     S.forget_company(company_id)
@@ -56,23 +70,43 @@ def clear_carrier(db: Session, company_id: int, everything: bool = False) -> Non
 
 
 def replace_carrier(db: Session, ds: dict, source: str = "sample") -> M.Company:
-    """Replace the current company's carrier data with a dataset. The company row and its people stay."""
+    """Swap the current company's loaded carrier for ``ds``. The caller holds the engine lock and commits."""
+    problems = importer.validate(ds)
+    if problems:  # checked before anything is deleted
+        raise ValueError("; ".join(problems))
     cid = tenant.current()
-    with tenant.system():
-        clear_carrier(db, cid)
-    co = db.get(M.Company, cid)
-    importer.load_dataset(db, ds, company=co)
-    co.settings = {**co.settings, "source": source}
-    return co
-
-
-def load_sample(db: Session, seed_value: int | None = None, running: bool | None = None) -> M.Company:
-    """Give the current company a fresh copy of the sample carrier."""
-    co = replace_carrier(db, seed.generate(seed_value), "sample")
+    clear_carrier(db, cid)
+    co = importer.load_dataset(db, {**ds, "source": source}, company=db.get(M.Company, cid))
     st = S.sim(db)
-    st.running = config.AUTOSTART if running is None else running
-    S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded: seed {st.seed}.", actor="system")
+    if source == "upload":
+        S.log(db, "data_loaded", f"{co.name} loaded from an uploaded workbook: {len(ds['tractors'])} tractors and {len(ds['orders'])} orders "
+                                 f"over {ds.get('days', 0)} days.", actor="dispatcher")
+    else:
+        S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded: seed {st.seed}.", actor="system")
+    db.flush()
     return co
+
+
+def restart(db: Session, seed_value: int | None = None, want: str | None = None) -> M.Company:
+    """Put the loaded carrier back to its first morning, or switch to ``want`` ("sample" or "upload")."""
+    which = want or source(db)
+    if which == "upload":
+        row = stored(db)
+        if row is None:
+            raise LookupError("No uploaded data is saved. Upload a workbook first.")
+        return replace_carrier(db, workbook.from_json(row.payload), "upload")
+    return replace_carrier(db, seed.generate(seed_value), "sample")
+
+
+def save_upload(db: Session, ds: dict, filename: str, summary: dict) -> M.StoredDataset:
+    """Keep the parsed workbook so the carrier can be restarted from it. One per company: a new upload replaces the last."""
+    row = stored(db)
+    if row is None:
+        row = M.StoredDataset(created=utcnow(), name="")
+        db.add(row)
+    row.name, row.filename, row.payload, row.summary, row.created = ds["company"]["name"], filename[:200], workbook.to_json(ds), summary, utcnow()
+    db.flush()
+    return row
 
 
 def create_company(db: Session, account_name: str = "", kind: str = "account", seed_value: int | None = None,
@@ -81,7 +115,9 @@ def create_company(db: Session, account_name: str = "", kind: str = "account", s
     with tenant.system():
         co = blank_company(db, account_name, kind)
     with tenant.use(co.id):
-        load_sample(db, seed_value, running)
+        replace_carrier(db, seed.generate(seed_value), "sample")
+        S.sim(db).running = config.AUTOSTART if running is None else running
+        db.flush()
     return co
 
 
@@ -90,8 +126,3 @@ def delete_company(db: Session, company_id: int) -> None:
         db.execute(delete(M.AuthSession).where(M.AuthSession.company_id == company_id))
         clear_carrier(db, company_id, everything=True)
         db.execute(delete(M.Company).where(M.Company.id == company_id))
-
-
-def company_ids(db: Session) -> list[int]:
-    with tenant.system():
-        return list(db.scalars(select(M.Company.id).order_by(M.Company.id)))

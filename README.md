@@ -63,6 +63,25 @@ interstates, US highways and state highways, about 11,000 road segments. Routed 
 within a few percent of the real thing (Boston to Chicago: 960 miles here, 983 on the road).
 No map key is needed.
 
+## Your own data
+
+The **Your data** screen runs the TMS on a company's own data instead of the sample carrier.
+
+1. Download the template. It is one Excel workbook with a sheet per table, an instructions sheet, and a small example carrier
+   already filled in, so it loads as it is.
+2. Replace the example rows. Five sheets are needed: `terminals`, `customers`, `locations`, `tractors` and `orders`.
+   Give a city and state and the TMS finds the place on the map; leave `drivers` and `trailers` out and each tractor gets one of each.
+3. Drop the file on the screen. Every problem is listed with its sheet, Excel row and column, in plain words, and nothing is
+   saved until the file is clean.
+4. Load it. Every screen now shows that company: the map frames its network, the planner works its fleet, and prices come
+   from the file's `revenue` column or the rate card. **Restart** replays it from its first morning.
+
+The sample carrier is never lost: one button on the same screen loads it again, and the upload stays saved to switch back to.
+One upload holds up to 250 tractors, 5,000 orders and 62 days, inside the lower 48 states. Those limits come from a measured
+run of a carrier four times the sample's size. The full column list is in [docs/data.md](docs/data.md).
+
+City positions come from the [US Cities Database](https://github.com/kelvins/US-Cities-Database) (MIT licence).
+
 ## The optimizer, and where the theory comes from
 
 The planning models start from the network-design models at [gehirn.cc/network](https://gehirn.cc/network)
@@ -118,7 +137,7 @@ make test
 ```
 
 - `optimizer/tests`: known-answer cases for the truckload and LTL models and the hours-of-service rules.
-- `api/tests`: pricing, the dispatcher workflows end to end, and a smoke test that also runs on PostgreSQL in CI.
+- `api/tests`: pricing, the upload format and its checks, the dispatcher workflows end to end, and a smoke test that also runs on PostgreSQL in CI.
 
 ## Settings
 
@@ -132,7 +151,6 @@ make test
 
 ## What comes next
 
-- **Your own data**: an Excel template upload. The sample carrier already enters through the same import path, with validation.
 - **Accounts**: every record carries a company id, so sign-in and saved workspaces can be added without reshaping the data.
 - **Google Maps**: live traffic and drive times behind the existing provider interface.
 
