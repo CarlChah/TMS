@@ -122,7 +122,8 @@ The database is the single source of truth and the simulation advances it in fiv
 
 - **Trucks** follow the highway graph at the speed conditions allow.
 - **Drivers** follow the US hours-of-service rules: 11 hours driving in a 14-hour day, a 30-minute break after 8 hours, 10 hours of rest, 70 hours in 8 days with a 34-hour restart.
-- **Signals** arrive through one provider interface: rush hours, accidents, storms, road closures, breakdowns and slow docks. Today they are simulated; a Google Maps traffic provider can be dropped in behind the same interface.
+- **Signals** arrive through one provider interface: rush hours, accidents, storms, road closures, breakdowns and slow docks. The sample run simulates them; a Google Maps traffic provider can be dropped in behind the same interface.
+- **Real weather** is the first real feed. Switch on *Real weather* in the top bar and the alerts in effect right now from the [National Weather Service](https://www.weather.gov/documentation/services-web-api) (free, no key) are drawn on the map with their true outlines and slow the trucks inside them, next to the simulated signals. Every signal is labelled Real, Simulated or Injected. See [how the two clocks line up](docs/how-it-works.md#real-weather).
 - **Exceptions**: when a truck will miss a window the system raises an alert with costed options (reschedule the appointment, hand the load to another truck, send a rescue truck). On autopilot it applies the cheap ones and logs what it did.
 - **Re-planning**: the truckload plan is re-solved every four hours and whenever something material changes. Trips you lock or dispatch by hand are planned around, never undone. A load that has been planned stays a commitment.
 - **Spot market**: a simulated load board posts one-off loads, mostly out of the markets where trucks end up. The planner takes one only when it beats driving home empty.

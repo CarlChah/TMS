@@ -99,6 +99,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <span title="Let the simulator invent traffic, weather, breakdowns and dock delays">Random signals</span>
         </label>
         <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
+          <input type="checkbox" checked={!!sim?.settings?.real_weather} onChange={(e) => setSetting({ real_weather: e.target.checked })} />
+          <span title="Also apply the weather alerts in effect right now, from the National Weather Service. Needs internet access.">Real weather</span>
+        </label>
+        <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
           <input type="checkbox" checked={sim?.settings?.broker_overflow !== false} onChange={(e) => setSetting({ broker_overflow: e.target.checked })} />
           <Term t="Brokering a load">Partner carriers</Term>
         </label>

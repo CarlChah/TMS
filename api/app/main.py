@@ -26,6 +26,7 @@ from .data_api import router as data_router
 from .runtime import hub, sim_dict, snapshot
 from .sim import engine as engine_mod
 from .sim.engine import LOCK, engine
+from .sim import weather
 from .sim.signals import SCENARIOS, STORMS, make_accident, make_breakdown
 
 
@@ -226,6 +227,8 @@ def sim_settings(body: dict = Body(...)):
         for k, v in body.items():
             if k not in allowed:
                 bad(f"Unknown setting {k}.")
+            if k == "real_weather" and not isinstance(v, bool):
+                bad("real_weather is true or false.")
             if k == "speed_policy" and v not in S.SPEED_POLICY:
                 bad("Speed policy is eco, standard or fast.")
             if k == "objective":
@@ -783,6 +786,27 @@ def signals(db: Session = Depends(get_db), active: bool = True, limit: int = 100
     if active:
         qy = qy.where(M.Signal.active.is_(True), M.Signal.start <= now, M.Signal.end > now)
     return [signal_dict(s) for s in db.scalars(qy.limit(limit))]
+
+
+@app.get("/api/weather")
+def real_weather(db: Session = Depends(get_db), outlines: bool = True):
+    """Real weather: whether it is on, what the weather service last said, and the outlines for the map."""
+    st = S.sim(db)
+    rows = db.scalars(select(M.Signal).where(M.Signal.source == weather.SOURCE, M.Signal.active.is_(True), M.Signal.start <= st.now, M.Signal.end > st.now)).all()
+    return {"enabled": bool(st.settings.get("real_weather", False)), "applied": len(rows), **weather.feed.status(),
+            "source": "National Weather Service, api.weather.gov", "refresh_seconds": weather.REFRESH_SECONDS,
+            "clock": "A real alert starts on this run's clock when it is picked up and lasts as long as it has left in the real world.",
+            "effects": [{"event": k, "factor": v} for k, v in weather.EFFECTS.items()], "outlines": weather.geojson(rows) if outlines else None}
+
+
+@app.post("/api/weather/refresh")
+def real_weather_refresh(db: Session = Depends(get_db)):
+    """Ask the weather service again now, and apply every alert in effect, including ones this run already used up."""
+    if not S.sim(db).settings.get("real_weather", False):
+        bad("Real weather is switched off. Switch it on first.")
+    weather.provider.reapply += 1
+    weather.feed.refresh_soon()
+    return weather.feed.status()
 
 
 @app.delete("/api/signals/{sid}")

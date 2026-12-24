@@ -66,4 +66,5 @@ GLOSSARY = {
     "Claim": "A customer's request to be paid for freight that arrived damaged, short or not at all. The carrier checks it against the delivery receipt and approves or denies it.",
     "Declared value": "What the shipper says the goods are worth. It caps what a claim can pay.",
     "Signal": "An outside condition that changes the plan: traffic, weather, a closure, a breakdown, a dock delay.",
+    "Real weather": "Weather alerts in effect right now from the National Weather Service, applied to the run next to the simulated signals.",
 }

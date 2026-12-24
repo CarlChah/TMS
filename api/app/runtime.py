@@ -12,6 +12,7 @@ from . import config, tenant
 from . import db as dbm
 from . import models as M
 from . import services as S
+from .sim import weather
 from .sim.engine import LOCK, engine
 
 TICK_SECONDS = 0.5
@@ -124,6 +125,8 @@ def tick(company_id: int, elapsed: float) -> dict | None:
                 if st.now >= end:
                     st.running = False
                     S.log(db, "sim_finished", "The sample period has finished. Restart it to run it again.", actor="system")
+            else:
+                engine.idle(db)
             return snapshot(db)
 
 
@@ -143,7 +146,7 @@ def snapshot(db, include_events: bool = True) -> dict:
                        "trip": trip.number if trip else None, "kind": trip.kind if trip else None, "risk": trip.risk if trip else "ok",
                        "loaded": bool(trip and stt.get("leg", 0) < len(trip.stops) and trip.stops[stt.get("leg", 0)].loaded), "next": nxt})
     signals = [{"id": s.id, "kind": s.kind, "label": s.label, "lon": s.lon, "lat": s.lat, "radius_mi": s.radius_mi, "factor": s.factor,
-                "start": s.start.isoformat(), "end": s.end.isoformat(), "edges": s.edges or [], "source": s.source}
+                "start": s.start.isoformat(), "end": s.end.isoformat(), "edges": s.edges or [], "source": s.source, "real": weather.real_part(s)}
                for s in db.scalars(select(M.Signal).where(M.Signal.active.is_(True), M.Signal.start <= st.now, M.Signal.end > st.now))]
     alerts = db.scalar(select(func.count()).select_from(M.Alert).where(M.Alert.status == "open")) or 0
     return {"type": "tick", "sim": sim_dict(st), "trucks": trucks, "signals": signals, "open_alerts": alerts,
