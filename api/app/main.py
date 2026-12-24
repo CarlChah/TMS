@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer import GOALS
 from tms_optimizer.model_docs import catalog
 
-from . import analytics, billing, config, importer, planning, seed
+from . import analytics, billing, config, importer, planning, portal, seed
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -50,6 +50,8 @@ app = FastAPI(title="Harborline TMS", version="1.0.0", lifespan=lifespan,
               description="Transportation management for an asset-owned carrier: orders, planning, dispatch, live operations and billing.")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 get_db = dbm.get_db
+for _r in (portal.router, portal.public, portal.admin):
+    app.include_router(_r)
 
 
 @app.exception_handler(ValueError)

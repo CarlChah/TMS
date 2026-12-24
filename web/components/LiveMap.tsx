@@ -7,7 +7,7 @@ type Terminal = { code: string; name: string; lon: number; lat: number; kind: st
 export type Overlay = { points: number[][]; color?: string; dashed?: boolean; width?: number };
 type Props = {
   trucks?: Truck[]; signals?: Sig[]; terminals?: Terminal[]; route?: number[][]; overlays?: Overlay[]; markers?: { lon: number; lat: number; label: string; tone?: string }[];
-  selected?: number | null; onSelect?: (t: Truck | null) => void; height?: number | string; focus?: "network" | "northeast"; tickMs?: number; legend?: boolean;
+  selected?: number | null; onSelect?: (t: Truck | null) => void; height?: number | string; focus?: "network" | "northeast"; tickMs?: number; legend?: boolean; fit?: number[][];
 };
 
 const COLORS: Record<string, string> = { loaded: "#4b92f1", empty: "#ecebe8", amber: "#fab219", red: "#f29a9a", rest: "#8e8d89", idle: "#5a5a57", down: "#f29a9a" };
@@ -82,7 +82,7 @@ function circle(lon: number, lat: number, miles: number): number[][] {
 }
 const fc = (features: any[]) => ({ type: "FeatureCollection", features }) as any;
 
-export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true }: Props) {
+export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true, fit }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
@@ -243,6 +243,19 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mkKey]);
+
+  // frame the map on a given set of points (one shipment's pickup and delivery, say)
+  const fitKey = (fit || []).map((p) => p[0].toFixed(2) + "," + p[1].toFixed(2)).join("|");
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !fit || fit.length < 2) return;
+    const b = new maplibregl.LngLatBounds(fit[0] as [number, number], fit[0] as [number, number]);
+    fit.forEach((p) => b.extend(p as [number, number]));
+    const go = () => m.fitBounds(b, { padding: { top: 46, bottom: 40, left: 80, right: 96 }, maxZoom: 8.5, duration: 0 });
+    if (ready.current) go();
+    else m.once("load", go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey]);
 
   return (
     <div className="mapwrap" style={{ height }}>

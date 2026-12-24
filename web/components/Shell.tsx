@@ -8,7 +8,7 @@ import { Term } from "./ui";
 
 const LINKS = [
   ["/", "Control tower"], ["/dispatch", "Dispatch board"], ["/orders", "Orders"], ["/planning", "Planning"], ["/ltl", "LTL network"],
-  ["/fleet", "Fleet and drivers"], ["/service", "Service"], ["/finance", "Finance and emissions"], ["/learn", "How it works"],
+  ["/fleet", "Fleet and drivers"], ["/customers", "Customers"], ["/service", "Service"], ["/finance", "Finance and emissions"], ["/learn", "How it works"],
 ];
 const SPEEDS = [1, 30, 60, 180, 600, 1800];
 
