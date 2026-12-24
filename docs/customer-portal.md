@@ -12,6 +12,17 @@ A shipper (the carrier's customer) gets its own small site inside the TMS. It is
 
 The carrier's staff manage it on the **Customers** screen: open the portal as any customer, copy a customer's access link, turn links off, and see the prices customers asked for. Any order's drawer has **Copy tracking link**.
 
+## Pricing a job for a client (staff)
+
+On **Customers**, press **Price a job** beside the client. You stay signed in as staff; a blue "Staff view" bar shows who you are working for and lets you switch client or go back.
+
+1. Pick up and deliver: choose a saved address, or choose "A new address" and type its ZIP code. Any ZIP in the lower 48 states works. A name and street are optional and go on the paperwork.
+2. Weight, pallets and when it is ready. **Show prices** always answers: if something is missing it says exactly what.
+3. Every way the freight can move is priced. Shared-truck (LTL) prices appear when both ends are within reach of the Northeast terminals; otherwise the quote says why not.
+4. **Print or save this quote** gives a one-page quote to send. **Book at this price** makes the order, logged as booked by you for that client. The client sees it in their portal.
+
+How a ZIP becomes a place: the bundled `zipcodes` package (free, no account) gives the middle of each ZIP area, and the road graph gives the distance from there. That is within a few miles of any street in the ZIP, which is close enough to price and plan. Street-level routing waits for a maps key. Alaska, Hawaii and the territories are refused with a reason, since the trucks go by road.
+
 ## Freight terms used here
 
 - **Bill of lading (BOL)**: the receipt and contract for the freight. The shipper hands it to the driver at pickup and the receiver signs it.
@@ -31,7 +42,7 @@ The carrier's staff manage it on the **Customers** screen: open the portal as an
 
 `api/app/auth.py` and `api/app/tenant.py` are small stand-ins with the function names agreed with the accounts work, which replaces them with real sign-in (users, roles, many companies). Until that lands, the staff screens and `/api/portal-admin/*` have no sign-in of their own, as in v1, so do not put this version on the public internet by itself.
 
-No email or text message is sent: there is no mail provider yet, so links are copied and sent by hand.
+No email or text message is sent: there is no mail provider yet, so links and quotes are copied or printed and sent by hand.
 
 ## Try it
 

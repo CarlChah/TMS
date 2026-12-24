@@ -468,6 +468,17 @@ class StoredDataset(Owned, Base):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)  # the dataset dictionary, dates as text
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
     created: Mapped[datetime] = mapped_column(DateTime)
+class LocationAddress(Owned, Base):
+    """The street address and ZIP code of a place a customer added. Kept beside ``location`` so that table is unchanged."""
+
+    __tablename__ = "location_address"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    location_id: Mapped[int] = mapped_column(ForeignKey("location.id"), index=True)
+    street: Mapped[str] = mapped_column(String(120), default="")
+    zip: Mapped[str] = mapped_column(String(10), default="", index=True)
+
+
 class PortalAccess(Owned, Base):
     """A link the carrier has handed out: a customer's way into the portal, or a share link to one shipment.
 

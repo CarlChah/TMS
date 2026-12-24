@@ -11,9 +11,11 @@ cost, margin, other customers' stops and internal notes cannot leak by accident.
 """
 from __future__ import annotations
 
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
+import zipcodes
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -230,6 +232,9 @@ def _detail(db: Session, o: M.Order, private: bool) -> dict:
         for k in ("price", "reference", "can_cancel", "freight_class", "commodity", "accessorials"):
             d.pop(k, None)
         return d
+    det = _details(db, [o.origin_id, o.dest_id])
+    for key, lid in (("origin", o.origin_id), ("dest", o.dest_id)):
+        d[key] = {**d[key], "street": det[lid].street if lid in det else "", "zip": det[lid].zip if lid in det else ""}
     d["lines"] = [{"label": l["label"], "amount": l["amount"]} for l in (o.rate or {}).get("lines", [])]
     # extra charges the carrier has approved but not yet invoiced: shown now, so the invoice is no surprise
     extras = db.scalars(select(M.OrderCharge).where(M.OrderCharge.order_id == o.id, M.OrderCharge.status == "approved").order_by(M.OrderCharge.id)).all()
@@ -257,6 +262,7 @@ def me(cid: int = Depends(customer_id), db: Session = Depends(get_db)):
     c = _customer(db, cid)
     R = S.rates(db)
     return {"customer": {"id": c.id, "name": c.name, "code": c.code, "terms_days": c.terms_days}, "carrier": S.company(db).name, "now": iso(S.now(db)),
+            "staff": auth.principal().role != "customer",  # carrier staff working on this customer's behalf
             "accessorials": [{"code": k, "label": v["label"], "amount": v["amount"]} for k, v in R["accessorials"].items()],
             "freight_classes": sorted((float(k) for k in R["ltl"]["class_factor"]), key=float), "quote_valid_hours": QUOTE_VALID_HOURS}
 
@@ -364,40 +370,96 @@ def _cities(db: Session) -> dict[str, dict]:
     return {k: {"city": v[3], "state": v[4], "lon": round(v[0] / v[2], 4), "lat": round(v[1] / v[2], 4)} for k, v in sorted(acc.items())}
 
 
-def _loc(l: M.Location, cid: int) -> dict:
+LOWER_48 = {"AL", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO",
+            "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"}
+
+
+def zip_place(code) -> dict:
+    """Where a US ZIP code is. The freight is routed to the middle of the ZIP area, which is within a few miles of any street in it."""
+    z = re.sub(r"\s", "", str(code or ""))[:10]
+    if not re.fullmatch(r"\d{5}(-\d{4})?", z):
+        bad("A ZIP code is five digits, like 02134.")
+    z = z[:5]
+    hit = next((m for m in zipcodes.matching(z) if m.get("lat") and m.get("long")), None)
+    if hit is None:
+        bad(f"{z} is not a ZIP code we can find. Check the digits.")
+    if hit["state"] not in LOWER_48:
+        bad(f"{z} is in {hit['state']}. We haul by road within the lower 48 states only.")
+    return {"zip": z, "city": hit["city"], "state": hit["state"], "lon": round(float(hit["long"]), 4), "lat": round(float(hit["lat"]), 4)}
+
+
+def _details(db: Session, ids) -> dict[int, M.LocationAddress]:
+    ids = [i for i in ids if i]
+    return {d.location_id: d for d in db.scalars(select(M.LocationAddress).where(M.LocationAddress.location_id.in_(ids)))} if ids else {}
+
+
+def _loc(l: M.Location, cid: int, d: M.LocationAddress | None = None) -> dict:
     return {**_place(l), "kind": l.kind, "own": l.customer_id == cid, "open_hour": l.open_hour, "close_hour": l.close_hour, "liftgate": l.liftgate,
-            "residential": l.residential, "ltl": l.terminal_id is not None}
+            "residential": l.residential, "ltl": l.terminal_id is not None, "street": d.street if d else "", "zip": d.zip if d else ""}
 
 
 @router.get("/locations")
 def locations(cid: int = Depends(customer_id), db: Session = Depends(get_db)):
     _customer(db, cid)
-    return {"locations": [_loc(l, cid) for l in _addresses(db, cid)], "cities": list(_cities(db))}
+    rows = _addresses(db, cid)
+    det = _details(db, [l.id for l in rows])
+    return {"locations": [_loc(l, cid, det.get(l.id)) for l in rows], "cities": list(_cities(db))}
+
+
+@router.get("/zip/{code}")
+def zip_lookup(code: str, cid: int = Depends(customer_id), db: Session = Depends(get_db)):
+    """Tell the form which town a ZIP code is, and whether shared-truck service reaches it."""
+    z = zip_place(code)
+    return {**z, "ltl": _near_terminal(db, z["lon"], z["lat"]) is not None}
+
+
+def _near_terminal(db: Session, lon: float, lat: float) -> int | None:
+    ltl = [t for t in db.scalars(select(M.Terminal)) if t.ltl]
+    near = min(ltl, key=lambda t: haversine(lon, lat, t.lon, t.lat)) if ltl else None
+    return near.id if near and haversine(lon, lat, near.lon, near.lat) < 120 else None
+
+
+def _new_location(db: Session, cid: int, body: dict, what: str = "address") -> M.Location:
+    """Add a place for this customer from a ZIP code (or, as before, a town the carrier already serves)."""
+    if body.get("zip"):
+        spot = zip_place(body["zip"])
+    else:
+        spot = _cities(db).get(str(body.get("city") or ""))
+        if spot is None:
+            bad(f"Enter the ZIP code of the {what}.")
+        spot = {**spot, "zip": ""}
+    street = str(body.get("street") or "").strip()[:120]
+    name = str(body.get("name") or "").strip() or (street or f"{spot['city']} {spot['zip']}".strip())
+    if not 2 <= len(name) <= 80:
+        bad("The name of the place must be between 2 and 80 characters.")
+    mine = _addresses(db, cid)
+    det = _details(db, [l.id for l in mine])
+    for l in mine:  # the same place asked for twice is the same place
+        if l.name.lower() == name.lower() and l.city == spot["city"] and l.state == spot["state"] and (not spot["zip"] or (det.get(l.id) and det[l.id].zip == spot["zip"])):
+            return l
+    try:
+        open_h, close_h = float(body.get("open_hour", 8)), float(body.get("close_hour", 17))
+    except (TypeError, ValueError):
+        bad("The receiving hours must be numbers, like 8 and 17.")
+    if not 0 <= open_h < close_h <= 24 or close_h - open_h < 2:
+        bad("The receiving hours must span at least two hours within one day.")
+    loc = M.Location(customer_id=cid, name=name, city=spot["city"], state=spot["state"], lon=spot["lon"], lat=spot["lat"], kind="both",
+                     open_hour=open_h, close_hour=close_h, dwell_min=45.0, residential=bool(body.get("residential")), liftgate=bool(body.get("liftgate")),
+                     terminal_id=_near_terminal(db, spot["lon"], spot["lat"]))
+    db.add(loc)
+    db.flush()
+    if spot["zip"] or street:
+        db.add(M.LocationAddress(location_id=loc.id, street=street, zip=spot["zip"]))
+        db.flush()
+    return loc
 
 
 @router.post("/locations")
 def add_location(body: dict = Body(...), cid: int = Depends(customer_id)):
     with dbm.session_scope() as db:
         _customer(db, cid)
-        name = str(body.get("name") or "").strip()
-        if not 2 <= len(name) <= 80:
-            bad("Give the address a name between 2 and 80 characters, such as the building or the receiver.")
-        city = _cities(db).get(str(body.get("city") or ""))
-        if city is None:
-            bad("Choose a town from the list. For a town that is not listed, call the carrier.")
-        if any(l.name.lower() == name.lower() and l.city == city["city"] for l in _addresses(db, cid)):
-            bad("You already have an address with that name in that town.")
-        open_h, close_h = float(body.get("open_hour", 8)), float(body.get("close_hour", 17))
-        if not 0 <= open_h < close_h <= 24 or close_h - open_h < 2:
-            bad("The receiving hours must span at least two hours within one day.")
-        ltl = [t for t in db.scalars(select(M.Terminal)) if t.ltl]
-        near = min(ltl, key=lambda t: haversine(city["lon"], city["lat"], t.lon, t.lat)) if ltl else None
-        loc = M.Location(customer_id=cid, name=name, city=city["city"], state=city["state"], lon=city["lon"], lat=city["lat"], kind="both",
-                         open_hour=open_h, close_hour=close_h, dwell_min=45.0, residential=bool(body.get("residential")), liftgate=bool(body.get("liftgate")),
-                         terminal_id=near.id if near and haversine(city["lon"], city["lat"], near.lon, near.lat) < 120 else None)
-        db.add(loc)
-        db.flush()
-        return _loc(loc, cid)
+        loc = _new_location(db, cid, body)
+        return _loc(loc, cid, _details(db, [loc.id]).get(loc.id))
 
 
 # -- quotes
@@ -434,14 +496,35 @@ def make_quote(body: dict = Body(...), cid: int = Depends(customer_id)):
     with LOCK, dbm.session_scope() as db:
         _customer(db, cid)
         now = S.now(db)
-        mine = {l.id for l in _addresses(db, cid)}
         try:
-            a_id, b_id = int(body["origin_id"]), int(body["dest_id"])
-        except (KeyError, TypeError, ValueError):
-            bad("Choose where the freight is picked up and where it goes.")
-        if a_id not in mine or b_id not in mine:
-            bad("Choose addresses from your own list. You can add a new one first.")
+            weight, pallets = float(body.get("weight") or 0), float(body.get("pallets") or 0)
+        except (TypeError, ValueError):
+            bad("Weight and pallets must be numbers.")
+        if weight <= 0:
+            bad("Enter the total weight in pounds.")
+        if pallets <= 0:
+            bad("Enter how many pallets there are.")
         pu_open, pu_close = _pickup(body, now)
+        mine = {l.id for l in _addresses(db, cid)}
+        ends = []
+        for key, what in (("origin", "pickup"), ("dest", "delivery")):
+            new = body.get(f"{key}_new")
+            if isinstance(new, dict) and (new.get("zip") or new.get("city")):
+                ends.append(_new_location(db, cid, new, f"{what} address").id)
+                continue
+            try:
+                lid = int(body.get(f"{key}_id") or 0)
+            except (TypeError, ValueError):
+                lid = 0
+            if not lid:
+                bad(f"Choose the {what} address, or enter its ZIP code.")
+            if lid not in mine:
+                bad(f"The {what} address is not on your list. Choose one from the list, or enter its ZIP code.")
+            ends.append(lid)
+        a_id, b_id = ends
+        if a_id == b_id:
+            bad("The pickup and the delivery are the same place.")
+        body = {**body, "origin_id": a_id, "dest_id": b_id}
         acc = [a for a in (body.get("accessorials") or []) if a in S.rates(db)["accessorials"]]
         costs = S.costs(db)
         options, why, miles = [], {}, 0.0
@@ -481,7 +564,9 @@ def make_quote(body: dict = Body(...), cid: int = Depends(customer_id)):
 
 def _places(db: Session, ids) -> dict:
     ids = {i for i in ids if i}
-    return {l.id: _place(l) for l in db.scalars(select(M.Location).where(M.Location.id.in_(ids)))} if ids else {}
+    det = _details(db, ids)
+    return {l.id: {**_place(l), "street": det[l.id].street if l.id in det else "", "zip": det[l.id].zip if l.id in det else ""}
+            for l in db.scalars(select(M.Location).where(M.Location.id.in_(ids)))} if ids else {}
 
 
 @router.get("/quotes")
@@ -529,8 +614,13 @@ def book_quote(qid: int, body: dict = Body(default={}), cid: int = Depends(custo
         db.add(o)
         db.flush()
         q.status, q.chosen, q.order_id, q.reference = "booked", opt["key"], o.id, str(body.get("reference") or "").strip()[:40]
-        S.log(db, "order_booked", f"Order {o.number} booked by {cust.name} in the customer portal from quote {q.number}: {a.city} to {b.city}, ${opt['total']:,.0f}.",
-              "order", o.id, "customer")
+        who = auth.principal()
+        if who.role == "customer":
+            S.log(db, "order_booked", f"Order {o.number} booked by {cust.name} in the customer portal from quote {q.number}: {a.city} to {b.city}, ${opt['total']:,.0f}.",
+                  "order", o.id, "customer")
+        else:
+            S.log(db, "order_booked", f"Order {o.number} booked for {cust.name} by {who.name or 'staff'} from quote {q.number}: {a.city} to {b.city}, ${opt['total']:,.0f}.",
+                  "order", o.id, "dispatcher")
         st = S.sim(db)
         st.counters["ftl_dirty"] = True
         S.touch(st, "counters")
