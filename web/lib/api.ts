@@ -28,7 +28,10 @@ function here(): Area {
 export function getToken(): string | null {
   try {
     if (typeof window === "undefined") return null;
-    return window.localStorage.getItem(tokenKey(here())) || window.localStorage.getItem(TOKEN_KEY);
+    const area = here();
+    // A tab where staff are working on a customer's behalf (opened with ?as=) is the office's, even if a customer link was opened in this browser before.
+    if (area === "portal" && window.sessionStorage.getItem("tms_portal_as")) return window.localStorage.getItem(TOKEN_KEY);
+    return window.localStorage.getItem(tokenKey(area)) || window.localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }

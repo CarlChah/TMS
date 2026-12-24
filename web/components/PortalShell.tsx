@@ -49,6 +49,7 @@ export default function PortalShell({ children, bare }: { children: React.ReactN
     const k = u.searchParams.get("key");
     if (k) {
       setKey(k);
+      setAs("");  // a customer's own link: this tab is the customer's, not staff working on their behalf
       window.dispatchEvent(new Event("tms-auth"));
     }
     // staff arrive with ?as=<customer>; remember it for this tab
