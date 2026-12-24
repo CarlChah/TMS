@@ -51,6 +51,10 @@ app = FastAPI(title="Harborline TMS", version="1.0.0", lifespan=lifespan,
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 get_db = dbm.get_db
 
+from . import driver_api  # noqa: E402
+
+app.include_router(driver_api.router)
+
 
 @app.exception_handler(ValueError)
 @app.exception_handler(TypeError)

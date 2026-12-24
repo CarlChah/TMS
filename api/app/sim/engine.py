@@ -35,6 +35,9 @@ LOCK = threading.RLock()
 RISK_RANK = {"ok": 0, "amber": 1, "red": 2}
 
 
+HOLD_MAX_MIN = 240.0  # how long a truck waits on a dock for its driver to confirm the stop by phone
+
+
 def _min(a: datetime, b: datetime) -> float:
     return (a - b).total_seconds() / 60.0
 
@@ -437,7 +440,22 @@ class Engine:
                 tractor.busy_minutes += use
                 driver.status = "on_duty"
                 if stt["remaining"] <= 1e-6:
-                    clock = on_duty(clock, stt.get("length", stop.dwell_min))
+                    if self._awaiting_driver(driver, stop):
+                        # the driver confirms stops on their phone: the truck stays on the dock until they do
+                        held = stt.get("held", 0.0)
+                        if held < HOLD_MAX_MIN:
+                            use = min(left, HOLD_MAX_MIN - held)
+                            stt["held"] = held + use
+                            left -= use
+                            t += timedelta(minutes=use)
+                            trip.duty_min += use
+                            tractor.busy_minutes += use
+                            if stt["held"] < HOLD_MAX_MIN:
+                                continue
+                        driver.hands_on = False
+                        S.log(db, "driver_timeout", f"{driver.name} did not confirm {stop.name} within {HOLD_MAX_MIN / 60:.0f} hours, so the stop was closed "
+                              "automatically and confirming by phone was switched off.", "trip", trip.id, "system", ts=t)
+                    clock = on_duty(clock, stt.get("length", stop.dwell_min) + stt.pop("held", 0.0))
                     self._depart(db, trip, stop, stt, tractor, driver, t, c, clock)
             elif ph == "breakdown":
                 use = min(left, stt.get("remaining", 0.0))
@@ -471,6 +489,10 @@ class Engine:
                 stt.update({"phase": "waiting", "waited": 0.0})
                 return
         self._begin_dwell(db, trip, stop, stt, t)
+
+    @staticmethod
+    def _awaiting_driver(driver: M.Driver, stop: M.Stop) -> bool:
+        return bool(driver.hands_on) and stop.kind in ("pickup", "delivery") and not (stop.pod or {}).get("confirmed")
 
     def _begin_dwell(self, db, trip, stop, stt, t) -> None:
         rng = random.Random(S.sim(db).seed * 7919 + stop.id)
@@ -516,7 +538,11 @@ class Engine:
         elif stop.kind == "delivery":
             rng = random.Random(stop.id * 31 + 5)
             signer = rng.choice(["J. Alvarez", "R. Singh", "M. Carter", "T. Nowak", "L. Brooks", "D. Romano", "S. Park", "A. Greene", "P. Mbeki", "C. Doyle"])
-            stop.pod = {"signed_by": signer, "time": stop.actual_arrive.isoformat(), "pieces": sum(int(o.pallets) for o in orders), "exceptions": "none"}
+            if (stop.pod or {}).get("by") == "driver":  # captured on the driver's phone while on the dock
+                signer = stop.pod.get("signed_by") or signer
+                stop.pod = {**stop.pod, "signed_by": signer, "time": stop.actual_arrive.isoformat()}
+            else:
+                stop.pod = {"signed_by": signer, "time": stop.actual_arrive.isoformat(), "pieces": sum(int(o.pallets) for o in orders), "exceptions": "none"}
             for o in orders:
                 o.status, o.stage = "delivered", ""
                 o.delivered_at = stop.actual_arrive
