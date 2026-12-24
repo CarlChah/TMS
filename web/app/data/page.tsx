@@ -37,6 +37,24 @@ function Problems({ rows, tone, total }: { rows: Problem[]; tone: "bad" | "warn"
   );
 }
 
+const shown = (v: any) => (v === true ? "yes" : v === false ? "no" : typeof v === "number" ? (Number.isInteger(v) ? num(v) : String(+v.toFixed(3))) : String(v));
+
+/** The business rules a file sets away from the standard value. */
+function RulesSet({ rules }: { rules: any[] }) {
+  if (!rules?.length) return <div className="note" style={{ marginTop: 10 }}>Business rules: all standard. Add rows to the rules sheet to set your own prices, costs and planning choices.</div>;
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="eyebrow" style={{ marginBottom: 6 }}>Business rules this file sets ({rules.length}); every other rule stays standard</div>
+      <div className="scroll" style={{ maxHeight: 260 }}>
+        <table style={{ minWidth: 520 }}>
+          <thead><tr><th>Rule</th><th>Kind</th><th className="num">Yours</th><th className="num">Standard</th></tr></thead>
+          <tbody>{rules.map((r) => <tr key={r.rule}><td className="mono">{r.rule}</td><td className="muted">{r.group}</td><td className="num mono" style={{ color: "#cfe1fb" }}>{shown(r.value)}</td><td className="num mono muted">{shown(r.standard)}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Counts({ s }: { s: any }) {
   return (
     <div className="grid g6">
@@ -53,6 +71,7 @@ function Counts({ s }: { s: any }) {
 export default function Data() {
   const { data, error, reload } = useApi<any>("/api/data");
   const format = useApi<any[]>("/api/data/format");
+  const rules = useApi<any[]>("/api/data/rules");
   const { toast } = useLive();
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<Report | null>(null);
@@ -137,6 +156,7 @@ export default function Data() {
         </div>
         <div className="pb">
           <Counts s={data.loaded} />
+          {data.source === "upload" && up?.summary && <RulesSet rules={up.summary.rules} />}
           <div className="row wrap" style={{ marginTop: 14 }}>
             {data.source === "upload" && <button className="pill" disabled={!!busy} onClick={() => switchTo("sample", data.sample_company)}>Load the sample carrier</button>}
             {data.source === "sample" && up && <button className="pill" disabled={!!busy} onClick={() => switchTo("upload", up.company)}>Load {up.company}</button>}
@@ -159,7 +179,7 @@ export default function Data() {
             </div>
             <p className="small muted" style={{ margin: "12px 0 0" }}>
               Only five sheets are needed: terminals, customers, locations, tractors and orders. Give a city and state and the TMS finds it on the map.
-              Leave drivers and trailers out and each tractor gets one of each.
+              Leave drivers and trailers out and each tractor gets one of each. The rules sheet holds your business rules: prices, costs, planning choices and service promises.
             </p>
           </div>
         </div>
@@ -189,6 +209,7 @@ export default function Data() {
           </div>
           <div className="pb">
             {report.ok && report.summary && <Counts s={report.summary} />}
+            {report.ok && report.summary && <RulesSet rules={report.summary.rules} />}
             {report.ok && report.notes.map((n, i) => <div key={i} className="note" style={{ marginTop: 10 }}>{n}</div>)}
             {!report.ok && <div className="note bad" style={{ marginBottom: 10 }}>Nothing was loaded. Each line below names the sheet, the Excel row and the column to fix.</div>}
             {report.errors.length > 0 && <Problems rows={report.errors} tone="bad" total={report.error_count} />}
@@ -224,6 +245,19 @@ export default function Data() {
               </table></div>
             </details>
           ))}
+          {rules.data && (
+            <details className="fmt">
+              <summary><b>Every business rule</b> <span className="chip">{rules.data.length} rules</span> <span className="ink2">Every rule the rules sheet can set. Each one changes how the TMS prices, costs or plans.</span></summary>
+              <div className="scroll"><table>
+                <thead><tr><th style={{ width: 230 }}>Rule</th><th style={{ width: 130 }}>Kind</th><th style={{ width: 90 }} className="num">Standard</th><th style={{ width: 170 }}>Values</th><th>What it changes</th></tr></thead>
+                <tbody>{rules.data.map((r: any) => (
+                  <tr key={r.name}><td className="mono">{r.name}</td><td className="muted">{r.group}</td><td className="num mono">{shown(r.default)}</td>
+                    <td className="small">{r.choices.length ? r.choices.join(", ") : r.kind === "bool" ? "yes or no" : `${r.lo} to ${r.hi}`}</td>
+                    <td className="small ink2" style={{ whiteSpace: "normal" }}>{r.help}</td></tr>
+                ))}</tbody>
+              </table></div>
+            </details>
+          )}
         </div>
       </div>
     </div>

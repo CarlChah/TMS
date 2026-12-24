@@ -22,13 +22,14 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+from . import rules as R
 from .geo import haversine
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_UNZIPPED = 150 * 1024 * 1024
 # Sized from a measured run: a carrier four times the sample (248 tractors, 2,855 orders) plans and runs correctly,
 # with planning steps of up to about 20 seconds.
-LIMITS = {"company": 1, "terminals": 100, "customers": 2000, "locations": 5000, "tractors": 250, "trailers": 1000, "drivers": 600, "orders": 5000}
+LIMITS = {"company": 1, "rules": 200, "terminals": 100, "customers": 2000, "locations": 5000, "tractors": 250, "trailers": 1000, "drivers": 600, "orders": 5000}
 MAX_DAYS = 62
 MAX_PROBLEMS = 200
 LTL_REACH_MI = 120.0  # a location further than this from every LTL terminal is outside the LTL service area
@@ -61,6 +62,16 @@ SHEETS: dict[str, dict] = {
         "required": False, "aliases": ("carrier",),
         "what": "One row with the carrier's name. Leave the sheet out and the file name is used.",
         "cols": [_c("name", required=True, help="The carrier's name, shown at the top of every screen.")],
+    },
+    "rules": {
+        "required": False, "aliases": ("business_rules", "settings", "rule"),
+        "what": "Optional. Your business rules: what you charge, what things cost you, how you plan and what you promise. "
+                "One row per rule. Leave a rule out, or the whole sheet, to use the standard value.",
+        "cols": [
+            _c("rule", required=True, help="The rule's name, from the list on the Instructions sheet.", aliases=("name", "setting", "key")),
+            _c("value", required=True, help="A number, yes or no, or one of the listed choices."),
+            _c("note", help="For your own notes. The TMS ignores it.", maxlen=300, aliases=("meaning", "what_it_means", "description", "notes")),
+        ],
     },
     "terminals": {
         "required": True, "aliases": ("terminal", "yards", "facilities"),
@@ -508,7 +519,38 @@ def _place(r: dict, sheet: str, rep: Report, scatter: bool) -> bool:
     return True
 
 
+def _rules(rows: list[dict], rep: Report) -> dict:
+    """The rules sheet as {rule name: typed value}, each checked against what the TMS can honour."""
+    import difflib
+
+    out: dict = {}
+    seen: dict[str, int] = {}
+    for r in rows:
+        if not r["_ok"]:
+            continue
+        row, name = r["_row"], _key(r["rule"])
+        rule = R.BY_NAME.get(name)
+        if rule is None:
+            close = difflib.get_close_matches(name, list(R.BY_NAME), n=1, cutoff=0.6)
+            hint = f" Did you mean {close[0]}?" if close else " The Instructions sheet of the template lists every rule."
+            rep.err("rules", row, "rule", f"\"{r['rule'][:40]}\" is not a rule the TMS knows.{hint}")
+            continue
+        if name in seen:
+            rep.err("rules", row, "rule", f"{name} is set twice (also on row {seen[name]}).")
+            continue
+        seen[name] = row
+        try:
+            out[name] = _coerce(Col(name=name, kind=rule.kind, choices=rule.choices, lo=rule.lo, hi=rule.hi), r["value"])
+        except ValueError as e:
+            rep.err("rules", row, "value", f"{name} {e}.")
+    if out.get("carbon_price_per_tonne") and out.get("planning_goal", "profit") != "profit":
+        rep.warn("rules", seen["carbon_price_per_tonne"], "value", "carbon_price_per_tonne only applies when planning_goal is profit, so it is not used.")
+    return out
+
+
 def _build(raw: dict[str, list[dict]], rep: Report, filename: str) -> tuple[dict | None, dict | None]:
+    rule_values = _rules(raw["rules"], rep)
+    applied = R.apply(rule_values)
     # ---- terminals
     terms = _unique(raw["terminals"], "code", "terminals", rep)
     looked_up = 0
@@ -761,6 +803,8 @@ def _build(raw: dict[str, list[dict]], rep: Report, filename: str) -> tuple[dict
             rep.err("orders", row, "created_at", "The order was booked after its pickup opens.")
             ok = False
         o.setdefault("created_at", pu - timedelta(hours=48))
+        if "ftl_slack_pct" in applied["promise"]:
+            o["transit_slack"] = 1.0 + applied["promise"]["ftl_slack_pct"] / 100.0
         # what the fleet can do with it
         if ltl:
             if o["weight"] > 20000 or o["pallets"] > 12:
@@ -823,12 +867,16 @@ def _build(raw: dict[str, list[dict]], rep: Report, filename: str) -> tuple[dict
         "start": start.isoformat() if start else None, "days": days,
         "first_pickup": min(o["pickup_open"] for o in orders).isoformat() if orders else None,
         "last_pickup": max(o["pickup_open"] for o in orders).isoformat() if orders else None,
+        # the rules this file sets away from the standard value
+        "rules": [{"rule": k, "value": v, "standard": R.BY_NAME[k].default, "group": R.BY_NAME[k].group} for k, v in rule_values.items() if v != R.BY_NAME[k].default],
     }
     if rep.n_errors:
         return None, summary
     home_states = sorted({t["state"] for t in good_terms.values() if t["kind"] != "market"})
     ds = {
-        "company": {"name": name, "home_states": home_states}, "source": "upload", "seed": 7, "start": start, "days": days,
+        "company": {"name": name, "home_states": home_states, "rates": applied["rates"], "costs": applied["costs"],
+                    "ltl_next_day_miles": applied["promise"].get("ltl_next_day_miles", 260.0)},
+        "settings": applied["settings"], "rules": [{"rule": k, "value": v} for k, v in rule_values.items()], "source": "upload", "seed": 7, "start": start, "days": days,
         "terminals": [{k: t[k] for k in ("code", "name", "city", "state", "lon", "lat", "kind", "ltl", "doors")} for t in good_terms.values()],
         "customers": [_clean(c) for c in custs.values()],
         "locations": [_clean(l) for l in locs.values() if l["_ok"]],
@@ -871,6 +919,10 @@ def _cell(col: Col, v):
     return v
 
 
+def _rule_cell(rule, v):
+    return ("yes" if v else "no") if rule.kind == "bool" else v
+
+
 def write_workbook(ds: dict, intro: str = "") -> bytes:
     """A dataset as an .xlsx workbook in the upload format, with an Instructions sheet."""
     from openpyxl import Workbook
@@ -887,6 +939,8 @@ def write_workbook(ds: dict, intro: str = "") -> bytes:
         (intro or "Replace the example rows with your own and upload the file on the Data screen of the TMS.", False),
         ("Each sheet is one table. Keep the sheet names and the column names in the first row. Blue columns must be filled in; grey ones can be left blank.", False),
         ("Codes tie the sheets together: an order names a customer code and two location codes, and a tractor names its home terminal code.", False),
+        ("Business rules: the rules sheet holds your prices, costs, planning choices and service promises. The template lists every rule at its "
+         "standard value; change the ones that differ for you. The list of rules is at the bottom of this sheet.", False),
         ("Positions: give a city and state and the TMS finds it on the map. Fill in lon and lat only if you want an exact point.", False),
         ("Times are written like 2027-01-11 08:00, all on one clock (the dispatch office's). The TMS replays your orders from the first pickup day.", False),
         (f"Limits: {LIMITS['orders']:,} orders, {LIMITS['tractors']} tractors and {MAX_DAYS} days in one file. Coverage is the lower 48 US states.", False),
@@ -917,7 +971,21 @@ def write_workbook(ds: dict, intro: str = "") -> bytes:
     for letter, width in (("A", 16), ("B", 16), ("C", 15), ("D", 30), ("E", 110)):
         ws.column_dimensions[letter].width = width
 
-    tables = {**{k: ds.get(k, []) for k in SHEETS}, "company": [{"name": ds["company"]["name"]}]}
+    r += 1
+    for j, h in enumerate(("Rule", "Group", "Standard", "Values", "What it changes"), start=1):
+        ws.cell(row=r, column=j, value=h).font = bold
+    r += 1
+    for rule in R.RULES:
+        std = ("yes" if rule.default else "no") if rule.kind == "bool" else rule.default
+        rng = ", ".join(rule.choices) if rule.choices else "yes or no" if rule.kind == "bool" else f"{rule.lo:g} to {rule.hi:g}"
+        for j, v in enumerate((rule.name, rule.group, std, rng, rule.help), start=1):
+            ws.cell(row=r, column=j, value=v).alignment = Alignment(wrap_text=True, vertical="top")
+        r += 1
+    ws.column_dimensions["A"].width = 28
+
+    given = {x["rule"]: x["value"] for x in ds.get("rules", [])}
+    rule_rows = [{"rule": rule.name, "value": _rule_cell(rule, given.get(rule.name, rule.default)), "note": rule.help} for rule in R.RULES]
+    tables = {**{k: ds.get(k, []) for k in SHEETS}, "company": [{"name": ds["company"]["name"]}], "rules": rule_rows}
     for name, spec in SHEETS.items():
         ws = wb.create_sheet(name)
         for j, col in enumerate(spec["cols"], start=1):

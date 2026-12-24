@@ -185,3 +185,83 @@ def test_template_carrier_runs_ltl_and_truckload(client):
     orders = client.get("/api/orders?limit=500").json()["orders"]
     done = [o for o in orders if o["status"] in ("delivered", "invoiced")]
     assert sum(o["mode"] == "LTL" for o in done) >= 10 and sum(o["mode"] == "FTL" for o in done) >= 5
+
+
+# ----------------------------------------------------------------------------- business rules
+def with_rules(rows: list[list]) -> bytes:
+    x = texas()
+    x["rules"] = [["rule", "value"], *rows]
+    return make_xlsx(x)
+
+
+def test_rules_sheet_is_checked():
+    ds, rep = workbook.read_workbook(with_rules([
+        ["ftl_regional_per_mile", 5.0], ["Fuel Price", "4.50"], ["autopilot", "no"], ["planning_goal", "emissions"], ["speed_policy", "eco"],
+        ["max_loads_per_truck_plan", 2]]), "r.xlsx")
+    assert rep["ok"], rep["errors"]
+    assert ds["company"]["rates"]["ftl"]["regional_per_mile"] == 5.0 and ds["company"]["rates"]["diesel_price"] == 4.5
+    assert ds["company"]["costs"] == {"fuel_price": 4.5}
+    assert ds["settings"] == {"autopilot": False, "speed_policy": "eco", "ftl_max_chain": 2, "objective": {"mode": "single", "primary": "emissions"}}
+    assert {r["rule"] for r in rep["summary"]["rules"]} == {"ftl_regional_per_mile", "fuel_price", "autopilot", "planning_goal", "speed_policy", "max_loads_per_truck_plan"}
+    # mistakes are named, with a hint for a near miss
+    _, rep = workbook.read_workbook(with_rules([["fuel_prise", 4], ["mpg_loaded", "lots"], ["highway_mph", 120], ["speed_policy", "warp"], ["autopilot", "yes"],
+                                                ["autopilot", "no"], ["driver_hours_limit", 14]]), "r.xlsx")
+    got = {(e["row"], e["column"]) for e in rep["errors"] if e["sheet"] == "rules"}
+    assert got == {(2, "rule"), (3, "value"), (4, "value"), (5, "value"), (7, "rule"), (8, "rule")}, rep["errors"]
+    assert any("Did you mean fuel_price" in e["message"] for e in rep["errors"])
+    # the template lists every rule at its standard value, so it changes nothing
+    ds, rep = workbook.read_workbook(workbook.template_bytes(), "t.xlsx")
+    assert len(ds["rules"]) > 40 and rep["summary"]["rules"] == [] and ds["company"]["costs"]["fuel_price"] == 3.85
+
+
+def test_uploaded_rules_change_how_the_tms_behaves(client):
+    def load(rows):
+        r = client.post("/api/data/upload?filename=lone-star.xlsx", content=with_rules(rows)).json()
+        assert r["loaded"], r["errors"]
+        orders = {o["origin"]["city"] + ">" + o["dest"]["city"]: o for o in client.get("/api/orders?limit=50").json()["orders"]}
+        return client.get("/api/meta").json(), orders
+
+    meta0, base = load([])
+    meta, o = load([
+        ["ftl_regional_per_mile", 6.80], ["ftl_cross_per_mile", 4.70], ["ftl_headhaul_per_mile", 5.70], ["fuel_price", 5.00], ["mpg_loaded", 5.0],
+        ["highway_mph", 50], ["speed_policy", "eco"], ["autopilot", "no"], ["use_partner_carriers", "no"], ["planning_goal", "profit"],
+        ["carbon_price_per_tonne", 150], ["ltl_goal", "service"], ["ftl_delivery_slack_pct", 150], ["detention_per_hour", 99], ["late_penalty_per_hour", 200],
+    ])
+    # prices: every lane rate doubled and dearer diesel, so every rate-card order costs the customer more; a price given in the file is kept
+    for lane, was in base.items():
+        if "PO-1" in was["notes"]:
+            assert o[lane]["revenue"] == was["revenue"] == 1234.5
+        else:
+            assert o[lane]["revenue"] > was["revenue"] * 1.5, lane
+    # costs
+    c = meta["costs"]
+    assert c["fuel_price"] == 5.0 and c["late_per_hour"] == 200 and c["speed_policy"] == "eco"
+    assert c["mph"] == 47.0 and abs(c["mpg_full"] - 5.0 * 1.07) < 0.01  # 50 mph, less 3 for the eco policy
+    assert meta["rates"]["detention"]["per_hour"] == 99 and meta["rates"]["diesel_price"] == 5.0
+    assert meta0["costs"]["fuel_price"] == 3.85 and meta0["costs"]["mph"] == 55.0
+    # planning
+    s = meta["sim"]["settings"]
+    assert s["autopilot"] is False and s["broker_overflow"] is False and s["ltl_goal"] == "service"
+    assert s["objective"]["mode"] == "weighted" and s["objective"]["carbon_price"] == 150
+    # promises: more slack means a later delivery deadline on the long run
+    assert all(o[k]["delivery_close"] >= base[k]["delivery_close"] for k in base)
+    ds, _ = workbook.read_workbook(with_rules([["ftl_delivery_slack_pct", 150], ["ltl_next_day_miles", 100]]), "r.xlsx")
+    assert all(x["transit_slack"] == 2.5 for x in ds["orders"]) and ds["company"]["ltl_next_day_miles"] == 100
+    from types import SimpleNamespace
+
+    from app.importer import delivery_window
+    dock, pu = SimpleNamespace(open_hour=7, close_hour=17), datetime(2027, 3, 1, 8)
+    assert delivery_window("FTL", pu, pu, 900, dock, "standard", 2.5)[1] > delivery_window("FTL", pu, pu, 900, dock, "standard", 1.3)[1]
+    assert delivery_window("LTL", pu, pu, 200, dock, "standard", 1.0, 100)[1] > delivery_window("LTL", pu, pu, 200, dock, "standard", 1.0, 260)[1]
+    # with autopilot off nothing is planned by itself; with it on (the standard) trucks roll
+    for _ in range(4):
+        assert client.post("/api/sim/step", json={"minutes": 360}).status_code == 200
+    assert client.get("/api/analytics/overview").json()["loaded_mi"] == 0
+    # a restart keeps the uploaded rules
+    client.post("/api/sim/reset", json={})
+    assert client.get("/api/meta").json()["costs"]["fuel_price"] == 5.0
+    # and the sample carrier is untouched by them
+    client.post("/api/data/activate", json={"source": "sample"})
+    m = client.get("/api/meta").json()
+    assert m["costs"]["fuel_price"] == 3.85 and m["sim"]["settings"]["autopilot"] is True and "home_states" not in m["rates"]
+    assert len(client.get("/api/data/rules").json()) > 40
