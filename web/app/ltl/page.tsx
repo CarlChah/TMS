@@ -41,6 +41,7 @@ export default function Ltl() {
   if (!data) return <div className="page"><Loading error={error} /></div>;
   const k = lh?.kpis, b = lh?.baseline;
   const ltlTrucks = trucks.filter((t) => t.role !== "otr");
+  const hubCity = (meta?.terminals || []).find((t: any) => t.kind === "hub")?.city || "Boston";
   return (
     <div className="page">
       <div className="pagehead">
@@ -48,7 +49,7 @@ export default function Ltl() {
           <h1>LTL network</h1>
           <p>
             <Term t="LTL">Less-than-truckload</Term> freight shares trailers. City trucks collect shipments by day (<Term t="P&D">pickup and delivery</Term>), trailers run between terminals overnight (<Term t="Linehaul">linehaul</Term>),
-            and city trucks deliver the next morning. Small lanes are combined through the Boston hub when that saves a trailer.
+            and city trucks deliver the next morning. Small lanes are combined through the {hubCity} hub when that saves a trailer.
           </p>
         </div>
         <div>
@@ -80,7 +81,7 @@ export default function Ltl() {
           </div>
         </div>
         <div className="panel">
-          <div className="ph"><h3>Northeast network</h3><span className="small muted">Line width is trailers on the lane in the plan shown below.</span></div>
+          <div className="ph"><h3>{meta?.source === "upload" ? "Terminal network" : "Northeast network"}</h3><span className="small muted">Line width is trailers on the lane in the plan shown below.</span></div>
           <LiveMap trucks={ltlTrucks} terminals={(meta?.terminals || []).filter((t: any) => t.ltl)} overlays={overlays} focus="northeast" height={330} legend={false} onSelect={(t) => t?.trip_id && detail.openTrip(t.trip_id)} />
         </div>
       </div>
@@ -96,7 +97,7 @@ export default function Ltl() {
                 <Tile label="Linehaul miles" value={num(k.linehaul_miles)} sub={b?.linehaul_miles != null ? `${num(b.linehaul_miles)} if all direct` : undefined} />
                 <Tile label="Cost" value={money(k.total_cost)} sub={b?.total_cost != null ? <span className="delta up">{money(b.total_cost - k.total_cost)} saved</span> : undefined} />
                 <Tile label="Average fill" term="Cube" value={num(k.avg_fill_pct, 0)} unit="%" />
-                <Tile label="Via the hub" value={`${k.via_hub} / ${k.shipments_moved}`} sub="shipment groups re-handled in Boston" />
+                <Tile label="Via the hub" value={`${k.via_hub} / ${k.shipments_moved}`} sub={`shipment groups re-handled in ${hubCity}`} />
                 <Tile label="Held or late" value={`${k.held} / ${k.late}`} sub="held for tomorrow / arriving after the cut-off" />
               </div>
               <div className="grid g2">

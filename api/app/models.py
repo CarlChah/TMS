@@ -365,3 +365,16 @@ class SimState(Base):
     seed: Mapped[int] = mapped_column(Integer, default=7)
     settings: Mapped[dict] = mapped_column(JSON, default=dict)  # autopilot, objective, random signals ...
     counters: Mapped[dict] = mapped_column(JSON, default=dict)  # numbering and scheduler marks
+
+
+class StoredDataset(Base):
+    """A carrier's uploaded data, kept whole so a restart can load it again. One row per company."""
+
+    __tablename__ = "dataset"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    name: Mapped[str] = mapped_column(String(120))  # the carrier's name in the file
+    filename: Mapped[str] = mapped_column(String(200), default="")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)  # the dataset dictionary, dates as text
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    created: Mapped[datetime] = mapped_column(DateTime)

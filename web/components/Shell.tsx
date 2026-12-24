@@ -8,21 +8,22 @@ import { Term } from "./ui";
 
 const LINKS = [
   ["/", "Control tower"], ["/dispatch", "Dispatch board"], ["/orders", "Orders"], ["/planning", "Planning"], ["/ltl", "LTL network"],
-  ["/fleet", "Fleet and drivers"], ["/service", "Service"], ["/finance", "Finance and emissions"], ["/learn", "How it works"],
+  ["/fleet", "Fleet and drivers"], ["/service", "Service"], ["/finance", "Finance and emissions"], ["/data", "Your data"], ["/learn", "How it works"],
 ];
 const SPEEDS = [1, 30, 60, 180, 600, 1800];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const { sim, connected, control, setSetting, openAlerts, refresh, toast } = useLive();
+  const { sim, connected, control, setSetting, openAlerts, refresh, toast, meta } = useLive();
+  const own = meta?.source === "upload"; // a company's uploaded data is loaded, not the sample carrier
   const [busy, setBusy] = useState(false);
   const reset = async () => {
-    if (!window.confirm("Restart the sample carrier from its first morning? Everything that happened in this run is cleared.")) return;
+    if (!window.confirm(`Restart ${own ? meta.company : "the sample carrier"} from its first morning? Everything that happened in this run is cleared.`)) return;
     setBusy(true);
     try {
       await api("/api/sim/reset", { body: { running: false } });
       refresh();
-      toast("The demo is back at its first morning. Press Run to start the clock.");
+      toast(`${own ? meta.company : "The demo"} is back at its first morning. Press Run to start the clock.`);
       setTimeout(() => window.location.reload(), 600);
     } catch (e: any) {
       toast(e.message, true);
@@ -42,13 +43,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <header className="nav">
-        <Link href="/" className="brand" aria-label="Harborline TMS home">
+        <Link href="/" className="brand" aria-label={`${own ? meta.company : "Harborline"} TMS home`}>
           <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="14" fill="#16171a" />
             <g fill="#4b92f1"><rect x="8" y="26" width="30" height="20" rx="3" /><path d="M40 31h9l7 8v7H40z" /></g>
             <g fill="#ecebe8"><circle cx="18" cy="49" r="5" /><circle cx="47" cy="49" r="5" /></g>
           </svg>
-          <span>Harborline <small>TMS</small></span>
+          <span>{own ? meta.company : "Harborline"} <small>TMS</small></span>
         </Link>
         <nav className="navlinks" aria-label="Screens">
           {LINKS.map(([href, label]) => (
@@ -92,7 +93,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <span className="row small muted" style={{ gap: 6 }}>
           <i className={"dot " + (connected ? "live" : "off")} /> {connected ? "Live" : "Reconnecting"}
         </span>
-        <button className="pill sm" onClick={reset} disabled={busy}>Restart demo</button>
+        <button className="pill sm" onClick={reset} disabled={busy}>{own ? "Restart" : "Restart demo"}</button>
         {sim?.error && <div className="note bad" style={{ flexBasis: "100%" }}>The clock hit a problem and is retrying: {sim.error}</div>}
       </div>
       <main>{children}</main>

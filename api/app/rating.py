@@ -44,8 +44,10 @@ DEFAULT_RATES = {
 NORTHEAST = {"MA", "ME", "NH", "VT", "RI", "CT", "NY", "NJ", "PA"}
 
 
-def lane_type(origin_state: str, dest_state: str) -> str:
-    o, d = origin_state in NORTHEAST, dest_state in NORTHEAST
+def lane_type(origin_state: str, dest_state: str, home_states=None) -> str:
+    """Which way a truckload runs relative to the carrier's home region (the sample carrier's is the Northeast)."""
+    home = set(home_states) if home_states else NORTHEAST
+    o, d = origin_state in home, dest_state in home
     if o and d:
         return "regional"
     if o:
@@ -71,7 +73,7 @@ def rate_order(o: dict, rates: dict | None = None) -> dict:
     lines = []
     if o["mode"] == "FTL":
         F = R["ftl"]
-        lt = lane_type(o["origin_state"], o["dest_state"])
+        lt = lane_type(o["origin_state"], o["dest_state"], R.get("home_states"))
         rpm = F[f"{lt}_per_mile"]
         if miles < 250:
             rpm *= 1.0 + (250 - miles) / 250 * 0.6  # short hauls tie up a truck for most of a day
