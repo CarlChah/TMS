@@ -430,3 +430,38 @@ class StoredDataset(Owned, Base):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)  # the dataset dictionary, dates as text
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
     created: Mapped[datetime] = mapped_column(DateTime)
+class PortalAccess(Owned, Base):
+    """A link the carrier has handed out: a customer's way into the portal, or a share link to one shipment.
+
+    Only a hash of the key is kept, so a copy of the database does not open anybody's freight.
+    """
+
+    __tablename__ = "portal_access"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)  # set: the link shows this one shipment
+    kind: Mapped[str] = mapped_column(String(12), default="customer")  # customer | shipment
+    token_hash: Mapped[str] = mapped_column(String(64), index=True, default="")  # shipment links: SHA-256 of the code
+    session_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # customer links: the sign-in session to revoke
+    label: Mapped[str] = mapped_column(String(80), default="")
+    created: Mapped[datetime] = mapped_column(DateTime)  # real time, UTC
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Quote(Owned, Base):
+    """A price a customer asked for. It holds for a while and can be booked as it stands."""
+
+    __tablename__ = "quote"
+    id: Mapped[int] = _id()
+    company_id: Mapped[int] = _co()
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
+    number: Mapped[str] = mapped_column(String(16), index=True)
+    created: Mapped[datetime] = mapped_column(DateTime, index=True)  # network time
+    expires: Mapped[datetime] = mapped_column(DateTime)
+    inputs: Mapped[dict] = mapped_column(JSON, default=dict)
+    options: Mapped[list] = mapped_column(JSON, default=list)  # one priced option per mode and service level
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | booked
+    chosen: Mapped[str] = mapped_column(String(24), default="")
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)
+    reference: Mapped[str] = mapped_column(String(40), default="")  # the customer's own PO or reference number

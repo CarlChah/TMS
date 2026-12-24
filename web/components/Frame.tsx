@@ -3,6 +3,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { homeFor, useAuth } from "@/lib/auth";
 import { LiveProvider } from "@/lib/live";
+import PortalShell from "./PortalShell";
 import Shell from "./Shell";
 
 /** Pages that draw themselves, without the carrier's navigation and live feed. */
@@ -21,6 +22,9 @@ export default function Frame({ children }: { children: React.ReactNode }) {
     if (me === null) router.replace("/signin" + (path !== "/" ? "?next=" + encodeURIComponent(path) : ""));
     else if (!me.user.staff) router.replace(homeFor(me));
   }, [bare, me, path, router]);
+  // Customers and people following a tracking link get their own plain frame.
+  if (path === "/portal" || path.startsWith("/portal/")) return <PortalShell>{children}</PortalShell>;
+  if (path.startsWith("/track/")) return <PortalShell bare>{children}</PortalShell>;
   if (bare) return <>{children}</>;
   if (!me || !me.user.staff) return <div className="gatewait" aria-busy="true">{me === undefined ? "Loading" : "Opening sign-in"}</div>;
   return (

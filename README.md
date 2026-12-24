@@ -28,6 +28,10 @@ realistic made-up data with one command.
 | **Finance** | Revenue, cost, margin by customer and lane, invoices, driver pay, emissions, and what the backhauls saved |
 | **Learn** | A guided tour, a plain-language glossary, and the optimization models written out in math |
 
+**Customer portal.** Each shipper gets a private, phone-friendly site: live tracking of its own freight, instant prices it can book, invoices and printable paperwork, plus a public tracking link for one shipment. See [docs/customer-portal.md](docs/customer-portal.md).
+
+![A public tracking page](docs/img/customer-tracking.png)
+
 ## Run it
 
 With Docker:

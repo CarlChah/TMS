@@ -21,7 +21,7 @@ from .db import Base, Owned
 from .geo import graph
 
 # Rows that belong to the account, not to the loaded carrier, and so survive a restart.
-ACCOUNT_TABLES = {"user", "invite", "dataset"}
+ACCOUNT_TABLES = {"user", "invite", "dataset"}  # portal links and quotes point at customers and orders, so they go with the carrier
 
 
 def utcnow() -> datetime:

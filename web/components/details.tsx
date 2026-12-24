@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { STAGE_LABEL, api, fmtT, hrs, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { copyText } from "@/lib/portal";
 import { Chip, Drawer, Loading, Risk, Term } from "./ui";
 
 const PHASE: Record<string, string> = { driving: "Driving", dwell: "At the dock", waiting: "Waiting for the dock to open", rest: "10-hour rest", restart: "34-hour restart", break: "30-minute break", breakdown: "Broken down" };
@@ -171,6 +172,13 @@ export function OrderDrawer({ id, onClose, onTrip }: { id: number; onClose: () =
           } catch (e: any) { toast(e.message, true); }
         }}>Hand to a partner carrier</button>}
         {o.status === "delivered" && <button className="btn sm primary" onClick={() => act(`/api/orders/${id}/invoice`)}>Invoice now</button>}
+        <button className="btn sm" title="A link that follows this one shipment on a map, with no prices. Send it to the customer or the receiver." onClick={async () => {
+          try {
+            const r = await api<any>("/api/portal-admin/track-links", { body: { order_id: id } });
+            await copyText(window.location.origin + r.path);
+            toast("Tracking link copied.");
+          } catch (e: any) { toast(e.message, true); }
+        }}>Copy tracking link</button>
       </div>
       <h3 style={{ margin: "6px 0 8px" }}>{o.invoice ? `Invoice ${o.invoice.number}` : "Price"}</h3>
       <div className="panel flat">

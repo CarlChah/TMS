@@ -108,8 +108,12 @@ def verify_secret(secret: str, stored: str | None) -> bool:
 _DUMMY = hash_secret("not a real password")
 
 
-def _digest(token: str) -> str:
+def digest(token: str) -> str:
+    """SHA-256 of a token or link code, which is what gets stored."""
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+_digest = digest
 
 
 # ----------------------------------------------------------------------------- throttling
