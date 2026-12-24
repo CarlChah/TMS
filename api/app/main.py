@@ -39,6 +39,13 @@ def _schema_is_current() -> bool:
     return "public_id" in {c["name"] for c in insp.get_columns("company")} and insp.has_table("user")
 
 
+def _rename_sample_carrier() -> None:
+    """Companies still on the sample carrier's old name take the current one. A company's own name is left alone."""
+    from sqlalchemy import update
+    with dbm.engine.begin() as con:
+        con.execute(update(M.Company).where(M.Company.name.in_(config.FORMER_DEMO_COMPANIES)).values(name=config.DEMO_COMPANY))
+
+
 def init_db(reset: bool = False) -> None:
     """Create the tables. ``reset`` empties the database: every company and account (used by tests).
 
@@ -56,6 +63,7 @@ def init_db(reset: bool = False) -> None:
     added = dbm.add_missing_columns()
     if added:
         print("Database updated in place, columns added: " + ", ".join(added), flush=True)
+    _rename_sample_carrier()
 
 
 @asynccontextmanager

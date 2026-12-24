@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { BarList } from "@/components/charts";
 import { useDetail } from "@/components/details";
 import { DriverPhone } from "@/components/DriverPhone";
@@ -10,10 +11,15 @@ import { useLive } from "@/lib/live";
 const ROLE: Record<string, string> = { otr: "Long haul", city: "City", linehaul: "Linehaul" };
 const DSTAT: Record<string, string> = { driving: "Driving", on_duty: "On duty", off: "Off duty", sleeper: "Resting", restart: "34 h restart" };
 
-export default function Fleet() {
+const TABS = ["tractors", "drivers", "trailers", "use"];
+
+function Fleet() {
   const { data, error, reload } = useApi<any>("/api/fleet", 5000);
   const { toast, refresh } = useLive();
-  const [tab, setTab] = useState("tractors");
+  // A link such as /fleet?tab=drivers (from search or the control tower) opens on that tab.
+  const want = useSearchParams().get("tab") || "";
+  const [tab, setTab] = useState(TABS.includes(want) ? want : "tractors");
+  useEffect(() => { if (TABS.includes(want)) setTab(want); }, [want]);
   const [role, setRole] = useState("");
   const [phone, setPhone] = useState<number | null>(null);
   const { data: phones } = useApi<Record<string, { active: boolean; hands_on: boolean; unread: number }>>("/api/fleet/phones", 5000);
@@ -110,4 +116,8 @@ export default function Fleet() {
       {detail.node}
     </div>
   );
+}
+
+export default function FleetPage() {
+  return <Suspense fallback={<div className="gatewait">Loading</div>}><Fleet /></Suspense>;
 }

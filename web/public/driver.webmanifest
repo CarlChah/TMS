@@ -1,5 +1,5 @@
 {
-  "name": "Harborline Driver",
+  "name": "GehirnTruckOp Driver",
   "short_name": "Driver",
   "description": "Your trip, stops, hours and messages.",
   "start_url": "/driver",

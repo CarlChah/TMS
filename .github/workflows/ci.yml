@@ -65,7 +65,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/meta)" = "401"
           TOKEN=$(curl -fsS -X POST http://localhost:8000/api/auth/guest | python3 -c "import sys, json; print(json.load(sys.stdin)['token'])")
           AUTH="Authorization: Bearer $TOKEN"
-          curl -fsS -H "$AUTH" http://localhost:8000/api/meta | grep -q "Harborline Freight"
+          curl -fsS -H "$AUTH" http://localhost:8000/api/meta | grep -q "GehirnTruckOp"
           curl -fsS -H "$AUTH" -X POST http://localhost:8000/api/sim/step -H 'content-type: application/json' -d '{"minutes":180}' | grep -q '"now"'
           curl -fsS -H "$AUTH" http://localhost:8000/api/analytics/overview | grep -q '"trucks_total"'
       - name: The web app answers
