@@ -57,3 +57,23 @@ service failure. Long waits at a dock are billed as **detention**.
 4. **Watches** every arrival time and raises an alert, with options, when a promise is at risk.
 5. **Bills** the customer on delivery and settles the driver's pay per trip.
 6. **Reports** service, margin, emissions and what the backhauls saved.
+
+## Real weather
+
+Everything above runs on invented signals. One feed is real: weather alerts from the National Weather Service (`api.weather.gov`, free, no key). It is off by default so the sample run stays repeatable. Switch on **Real weather** in the top bar, or set `real_weather` to true with `PATCH /api/sim/settings`. The machine running the API needs internet access.
+
+**What it does.** Every five minutes a background thread asks the weather service which alerts are in effect in the states the network can reach. It keeps the kinds that slow a truck (winter storm, ice, snow squall, dense fog, high wind, flash flood, severe thunderstorm and so on) and ignores the rest (marine, heat, air quality, watches for weather that has not started). Each kept alert becomes a weather signal with the alert's true outline: either the polygon the forecaster drew, or the outlines of the forecast zones the alert names, which are fetched once and kept on disk. A truck inside the outline drives at a fraction of normal speed. From there it is the same machinery as a simulated storm: arrival times move, loads go at risk, alerts open and the autopilot or the dispatcher reacts.
+
+**How much slower.** The table is in `api/app/sim/weather.py` (`EFFECTS`), from 35% of normal speed in a blizzard warning to 92% in a wind advisory. These numbers are this project's working assumptions, not weather service figures. `GET /api/weather` lists them.
+
+**Two clocks.** Alerts are about the real world today. The sample carrier lives on a simulated clock that starts on Monday 11 January 2027 and can run up to 3,600 times faster than real time. The rule that joins them:
+
+> A real alert starts on the run's clock at the moment it is picked up, and lasts as long as it has left in the real world.
+
+A warning with six real hours left slows trucks for six hours of the run, whether the clock is at 1x or 1,800x. An alert due to start two hours from now starts two hours into the run. If the weather service extends, shortens or cancels an alert, the signal moves by the same amount. Once an alert has run out on the run's clock it is not applied again, even though it may still be in effect outside your window, because a fast clock would otherwise sit inside the same storm for the whole two weeks. **Apply today's weather again** on the control tower starts every alert in effect afresh. At 1x speed the two clocks tick together and none of this matters.
+
+**How to tell real from simulated.** Real alerts are solid blue outlines in their true shape on the map; simulated weather is a grey dashed circle. In the signal list each entry carries a chip: Real, Simulated (invented by the simulator) or Injected (you pressed a button). A real alert also shows when it ends in the real world, in your own time zone, and which forecast office issued it. The event feed marks them "Real weather alert".
+
+**When the weather service cannot be reached** the panel says so, the run carries on with whatever signals it has, and the next check tries again.
+
+Settings, all optional: `TMS_NWS_STATES` (comma-separated states to watch), `TMS_NWS_REFRESH_S` (seconds between checks, default 300), `TMS_NWS_USER_AGENT` (how the client names itself to the service; the default names the software only), `TMS_CACHE_DIR` (where zone outlines are kept).

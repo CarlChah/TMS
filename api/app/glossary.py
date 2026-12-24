@@ -52,4 +52,5 @@ GLOSSARY = {
     "Tender": "Offering a load to another carrier to haul.",
     "Reposition": "Moving an empty truck to where it is needed.",
     "Signal": "An outside condition that changes the plan: traffic, weather, a closure, a breakdown, a dock delay.",
+    "Real weather": "Weather alerts in effect right now from the National Weather Service, applied to the run next to the simulated signals.",
 }

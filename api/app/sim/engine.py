@@ -28,6 +28,7 @@ from .. import billing, planning
 from .. import models as M
 from .. import services as S
 from ..geo import graph, haversine, point_at
+from . import weather
 from .signals import SimulatedProvider
 
 STEP_MIN = 5.0
@@ -109,6 +110,7 @@ class Engine:
             if s.kind != "traffic":
                 S.log(db, "signal", f"{s.label}" + (f" until {s.end:%a %H:%M}" if s.kind != "dock_delay" else "") + ".", "signal", s.id, "signal", ts=t1,
                       data={"kind": s.kind})
+        self._real_weather(db, t0, t1)
         active = db.scalars(select(M.Signal).where(M.Signal.active.is_(True), M.Signal.start <= t1)).all()
         live = []
         for s in active:
@@ -130,6 +132,23 @@ class Engine:
         for s in live:
             if s.kind == "breakdown" and not (s.data or {}).get("applied"):
                 self._apply_breakdown(db, s, t1)
+
+    def _real_weather(self, db: Session, t0: datetime, t1: datetime) -> None:
+        """Real alerts from the National Weather Service, alongside whatever the simulator invents."""
+        new = weather.provider.poll(db, t0, t1)
+        if not new:
+            return
+        db.flush()
+        for s in new:
+            when = f"from {s.start:%a %H:%M} " if s.start > t1 else ""
+            S.log(db, "signal", f"Real weather alert: {s.label}. On this run's clock it applies {when}until {s.end:%a %H:%M}.", "signal", s.id,
+                  "National Weather Service", ts=t1, data={"kind": s.kind, "source": s.source})
+
+    def idle(self, db: Session) -> None:
+        """While the clock is paused, still pick up real alerts so the map is current when it runs."""
+        with LOCK:
+            st = S.sim(db)
+            self._real_weather(db, st.now, st.now)
 
     def _reroute(self, db: Session, t1: datetime) -> None:
         self.routes.clear()
@@ -329,7 +348,11 @@ class Engine:
         f, cause = 1.0, ""
         for s in self.signals:
             if s.kind in ("traffic", "weather"):
-                if s.lon is not None and haversine(lon, lat, s.lon, s.lat) <= s.radius_mi:
+                if s.source == weather.SOURCE:
+                    inside = weather.covers(s, lon, lat)  # a real alert has a real outline, not a circle
+                else:
+                    inside = s.lon is not None and haversine(lon, lat, s.lon, s.lat) <= s.radius_mi
+                if inside:
                     k = s.factor if trip.kind != "pnd" else (1 + s.factor) / 2
                     if k < f:
                         f, cause = k, s.kind
@@ -734,10 +757,13 @@ class Engine:
     def _reassign_option(self, db, trip, stop, t1, c) -> dict | None:
         busy = {x.tractor_id for x in db.scalars(select(M.Trip).where(M.Trip.status.in_(("in_progress", "dispatched", "planned"))))}
         cur = db.get(M.Tractor, trip.tractor_id)
+        reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in s.order_ids]))
         best = None
         for t in db.scalars(select(M.Tractor).where(M.Tractor.status == "available", M.Tractor.role == "otr")):
             if t.id in busy or not t.driver_id:
                 continue
+            if reefer and not self._pulls_reefer(db, t):
+                continue  # chilled freight cannot move to a dry van
             if haversine(t.lon, t.lat, stop.lon, stop.lat) > 250:
                 continue
             d = db.get(M.Driver, t.driver_id)
@@ -752,6 +778,11 @@ class Engine:
         return {"action": "reassign", "tractor_id": t.id, "label": f"Give the load to {t.unit}: {mi:,.0f} empty miles, at the pickup by {arr:%H:%M}",
                 "cost": round(mi * (c["driver_per_mile"] + c["equipment_per_mile"] + c["fuel_price"] / c["mpg_empty"]), 2),
                 "detail": f"{cur.unit if cur else 'The current truck'} is released for other work."}
+
+    @staticmethod
+    def _pulls_reefer(db, t: M.Tractor) -> bool:
+        trl = db.get(M.Trailer, t.trailer_id or 0)
+        return trl is not None and trl.kind == "reefer"
 
     # ------------------------------------------------------------------ actions
     def apply_option(self, db: Session, alert: M.Alert, option: dict, actor: str = "dispatcher") -> str:
@@ -775,6 +806,8 @@ class Engine:
                 orders = self._orders(db, [oid for s in trip.stops for oid in s.order_ids])
                 if new_t is None or new_t.status != "available" or (trip.state or {}).get("leg", 0) != 0 or trip.stops[0].status != "pending":
                     return "That option is no longer possible."
+                if any(o.equipment == "reefer" for o in orders) and not self._pulls_reefer(db, new_t):
+                    return "That truck pulls a dry van and this load needs a refrigerated trailer."
                 self.cancel_trip(db, trip, "reassigned to a closer truck", actor, release=True)
                 for o in orders:
                     o.status = "booked"

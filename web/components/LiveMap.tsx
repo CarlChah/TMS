@@ -7,6 +7,7 @@ type Terminal = { code: string; name: string; lon: number; lat: number; kind: st
 export type Overlay = { points: number[][]; color?: string; dashed?: boolean; width?: number };
 type Props = {
   trucks?: Truck[]; signals?: Sig[]; terminals?: Terminal[]; route?: number[][]; overlays?: Overlay[]; markers?: { lon: number; lat: number; label: string; tone?: string }[];
+  realWeather?: any;
   selected?: number | null; onSelect?: (t: Truck | null) => void; height?: number | string; focus?: "network" | "northeast"; tickMs?: number; legend?: boolean;
 };
 
@@ -82,14 +83,14 @@ function circle(lon: number, lat: number, miles: number): number[][] {
 }
 const fc = (features: any[]) => ({ type: "FeatureCollection", features }) as any;
 
-export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true }: Props) {
+export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, realWeather, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const anim = useRef<{ from: Map<number, [number, number]>; to: Truck[]; t0: number; raf: number }>({ from: new Map(), to: [], t0: 0, raf: 0 });
   const cur = useRef<Map<number, [number, number]>>(new Map());
-  const props = useRef({ trucks, signals, route, overlays, selected, onSelect, tickMs });
-  props.current = { trucks, signals, route, overlays, selected, onSelect, tickMs };
+  const props = useRef({ trucks, signals, route, overlays, realWeather, selected, onSelect, tickMs });
+  props.current = { trucks, signals, route, overlays, realWeather, selected, onSelect, tickMs };
   const tmarkers = useRef<maplibregl.Marker[]>([]);
   const xmarkers = useRef<maplibregl.Marker[]>([]);
 
@@ -109,6 +110,7 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
       m.addSource("states", { type: "geojson", data: "/geo/states.json" });
       m.addSource("roads", { type: "geojson", data: "/geo/roads.json", promoteId: "id" });
       m.addSource("areas", { type: "geojson", data: fc([]) });
+      m.addSource("real", { type: "geojson", data: fc([]) });
       m.addSource("route", { type: "geojson", data: fc([]) });
       m.addSource("overlays", { type: "geojson", data: fc([]) });
       m.addSource("trucks", { type: "geojson", data: fc([]) });
@@ -119,6 +121,9 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
       m.addLayer({ id: "roads", type: "line", source: "roads", filter: ["==", ["get", "c"], 2], layout: { "line-cap": "round" }, paint: { "line-color": "rgba(255,255,255,0.2)", "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.8, 8, 2.2] } });
       m.addLayer({ id: "area-fill", type: "fill", source: "areas", paint: { "fill-color": ["match", ["get", "kind"], "weather", "#c4c3bf", "traffic", "#fab219", "#f29a9a"], "fill-opacity": ["match", ["get", "kind"], "weather", 0.1, 0.09] } });
       m.addLayer({ id: "area-line", type: "line", source: "areas", paint: { "line-color": ["match", ["get", "kind"], "weather", "#c4c3bf", "traffic", "#fab219", "#f29a9a"], "line-opacity": 0.5, "line-width": 1, "line-dasharray": [3, 3] } });
+      // real alerts keep their true outline and a solid edge; simulated areas are dashed circles
+      m.addLayer({ id: "real-fill", type: "fill", source: "real", paint: { "fill-color": "#4b92f1", "fill-opacity": ["interpolate", ["linear"], ["get", "factor"], 0.35, 0.26, 0.95, 0.08] } });
+      m.addLayer({ id: "real-line", type: "line", source: "real", paint: { "line-color": "#4b92f1", "line-opacity": 0.75, "line-width": 1.2 } });
       m.addLayer({ id: "roads-slow", type: "line", source: "roads", filter: ["in", ["get", "id"], ["literal", []]], layout: { "line-cap": "round" }, paint: { "line-color": "#fab219", "line-width": 4, "line-opacity": 0.85 } });
       m.addLayer({ id: "roads-closed", type: "line", source: "roads", filter: ["in", ["get", "id"], ["literal", []]], layout: { "line-cap": "round" }, paint: { "line-color": "#f29a9a", "line-width": 4.5, "line-dasharray": [1, 1.4] } });
       m.addLayer({ id: "overlays", type: "line", source: "overlays", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "width"], "line-opacity": 0.85 } });
@@ -151,6 +156,21 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
         if (p) pop.setLngLat(e.lngLat).setHTML(`<b>${p.label}</b><br><span style="color:#c4c3bf">Trucks inside run at ${Math.round(p.factor * 100)}% of normal speed</span>`).addTo(m);
       });
       m.on("mouseleave", "area-fill", () => pop.remove());
+      m.on("mousemove", "real-fill", (e) => {
+        if (m.queryRenderedFeatures(e.point, { layers: ["trucks"] }).length) return;
+        const p: any = e.features?.[0]?.properties;
+        if (!p) return;
+        const box = document.createElement("div");
+        const b = document.createElement("b");
+        b.textContent = p.label;
+        const l = document.createElement("span");
+        l.style.color = "#c4c3bf";
+        const ends = p.ends ? new Date(p.ends) : null;
+        l.textContent = `Real alert, National Weather Service${ends && !isNaN(+ends) ? `, in effect until ${ends.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} your time` : ""}. Trucks inside run at ${Math.round(p.factor * 100)}% of normal speed.`;
+        box.append(b, document.createElement("br"), l);
+        pop.setLngLat(e.lngLat).setDOMContent(box).addTo(m);
+      });
+      m.on("mouseleave", "real-fill", () => pop.remove());
       ready.current = true;
       syncStatic();
       target(props.current.trucks, true);
@@ -198,8 +218,10 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
   function syncStatic() {
     const m = map.current;
     if (!m || !ready.current) return;
-    const { signals, route, overlays } = props.current;
-    const areas = signals.filter((s) => (s.kind === "weather" || s.kind === "traffic") && s.lon != null).map((s) => ({ type: "Feature", properties: { kind: s.kind, label: s.label, factor: s.factor }, geometry: { type: "Polygon", coordinates: [circle(s.lon!, s.lat!, s.radius_mi)] } }));
+    const { signals, route, overlays, realWeather } = props.current;
+    const shownReal = new Set(signals.filter((s) => s.source === "nws").map((s) => s.id));
+    (m.getSource("real") as maplibregl.GeoJSONSource)?.setData(fc((realWeather?.features || []).filter((f: any) => shownReal.has(f.properties?.id))));
+    const areas = signals.filter((s) => (s.kind === "weather" || s.kind === "traffic") && s.lon != null && s.source !== "nws").map((s) => ({ type: "Feature", properties: { kind: s.kind, label: s.label, factor: s.factor }, geometry: { type: "Polygon", coordinates: [circle(s.lon!, s.lat!, s.radius_mi)] } }));
     (m.getSource("areas") as maplibregl.GeoJSONSource)?.setData(fc(areas));
     const slow = signals.filter((s) => s.kind === "accident").flatMap((s) => s.edges);
     const closed = signals.filter((s) => s.kind === "closure").flatMap((s) => s.edges);
@@ -213,7 +235,8 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
   useEffect(() => { draw(cur.current); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selected]);
   const sigKey = signals.map((s) => s.id).join(",");
   const ovKey = (overlays || []).length + ":" + (overlays || []).reduce((a, o) => a + o.points.length, 0) + ":" + (route?.length || 0) + ":" + (route?.[0]?.[0] || 0);
-  useEffect(() => { syncStatic(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sigKey, ovKey]);
+  const realKey = (realWeather?.features || []).map((f: any) => f.properties?.id + ":" + (f.geometry?.coordinates?.length || 0)).join(",");
+  useEffect(() => { syncStatic(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sigKey, ovKey, realKey]);
 
   const termKey = terminals.map((t) => t.code).join(",");
   useEffect(() => {
@@ -256,6 +279,8 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
           <span><i style={{ background: COLORS.rest }} />Resting</span>
           <span><i style={{ background: COLORS.idle }} />Parked</span>
           <span className="muted">▲ moving · ● stopped</span>
+          {signals.some((x) => x.source === "nws") && <span><i style={{ background: "rgba(75,146,241,.3)", border: "1.5px solid #4b92f1", borderRadius: 2 }} />Real weather alert</span>}
+          {signals.some((x) => x.kind === "weather" && x.source !== "nws") && <span><i style={{ background: "rgba(196,195,191,.15)", border: "1.5px dashed #c4c3bf" }} />Simulated weather</span>}
         </div>
       )}
     </div>
