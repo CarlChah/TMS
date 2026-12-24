@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer.hos import HosClock, drive, off_duty, on_duty, required_stop
 from tms_optimizer.ltl import pnd_drive_minutes
 
-from .. import billing, planning
+from .. import billing, planning, tenant
 from .. import models as M
 from .. import services as S
 from ..geo import graph, haversine, point_at
@@ -909,4 +909,30 @@ class Engine:
         return trip
 
 
-engine = Engine()
+_engines: dict[int, Engine] = {}
+
+
+def engine_for(company_id: int) -> Engine:
+    """Each company has its own engine: its own cached routes, signal generator and live signals."""
+    e = _engines.get(company_id)
+    if e is None:
+        e = _engines[company_id] = Engine()
+    return e
+
+
+def forget(company_id: int | None = None) -> None:
+    """Drop cached engine state for one company, or for all of them."""
+    if company_id is None:
+        _engines.clear()
+    else:
+        _engines.pop(company_id, None)
+
+
+class _CurrentEngine:
+    """``engine.advance(db, ...)`` acts on the engine of the company the code is working for."""
+
+    def __getattr__(self, name):
+        return getattr(engine_for(tenant.current()), name)
+
+
+engine = _CurrentEngine()

@@ -3,15 +3,36 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy import ForeignKey, Integer, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, declared_attr, mapped_column, sessionmaker, with_loader_criteria
 from sqlalchemy.pool import StaticPool
 
-from . import config
+from . import config, tenant
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class Owned:
+    """A table whose rows belong to one company. Every such table must inherit this, so its rows are filtered."""
+
+    @declared_attr
+    def company_id(cls) -> Mapped[int]:
+        return mapped_column(Integer, ForeignKey("company.id"), index=True)
+
+
+NOT_OWNED = {"company", "auth_session"}  # tables with a company link that are deliberately read across companies
+
+
+def check_owned(base=None) -> None:
+    """Refuse to start if a table carries ``company_id`` but would not be filtered by company."""
+    base = base or Base
+    base.registry.configure()
+    for m in base.registry.mappers:
+        if "company_id" in m.local_table.c and m.local_table.name not in NOT_OWNED and not issubclass(m.class_, Owned):
+            raise RuntimeError(f"Table {m.local_table.name} has company_id but its model does not inherit db.Owned, "
+                               "so one company could read another's rows. Declare it as class X(Owned, Base).")
 
 
 def make_engine(url: str | None = None):
@@ -40,6 +61,57 @@ def make_engine(url: str | None = None):
 
 engine = make_engine()
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+
+
+def _company_class():
+    from .models import Company
+    return Company
+
+
+@event.listens_for(SessionLocal, "do_orm_execute")
+def _only_this_company(state) -> None:
+    """Limit every ORM read, update and delete to the company the code is working for."""
+    if not (state.is_select or state.is_update or state.is_delete) or state.is_column_load or state.is_relationship_load:
+        return
+    who = tenant.state()
+    if who == tenant.SYSTEM:
+        return
+    if who == tenant.UNSET:
+        raise RuntimeError("A database query ran with no company selected. Wrap it in tenant.use(company_id) or tenant.system().")
+    cid = int(who)
+    Company = _company_class()
+    state.statement = state.statement.options(
+        with_loader_criteria(Owned, lambda cls: cls.company_id == cid, include_aliases=True),
+        with_loader_criteria(Company, lambda cls: cls.id == cid, include_aliases=True),
+    )
+
+
+@event.listens_for(SessionLocal, "transient_to_pending")
+def _stamp_on_add(_session, obj) -> None:
+    """A new row belongs to the company the code was working for when it was added."""
+    who = tenant.state()
+    if isinstance(obj, Owned) and isinstance(who, int) and obj.company_id is None:
+        obj.company_id = who
+
+
+@event.listens_for(SessionLocal, "before_flush")
+def _stamp_company(session, _ctx, _instances) -> None:
+    """New rows get the current company; a row for another company is refused."""
+    who = tenant.state()
+    for obj in session.new:
+        if not isinstance(obj, Owned):
+            continue
+        if isinstance(who, int):
+            if obj.company_id is None:
+                obj.company_id = who
+            elif obj.company_id != who:
+                raise RuntimeError("Tried to save a record for a different company.")
+        elif obj.company_id is None:
+            raise RuntimeError("A record was saved with no company selected.")
+    if isinstance(who, int):
+        for obj in session.dirty:
+            if isinstance(obj, Owned) and obj.company_id != who:
+                raise RuntimeError("Tried to change a record of a different company.")
 
 
 def rebind(url: str) -> None:

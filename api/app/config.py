@@ -12,3 +12,9 @@ SIM_DAYS = int(os.environ.get("TMS_SIM_DAYS", "14"))
 AUTOSTART = os.environ.get("TMS_AUTOSTART", "1") == "1"
 CORS_ORIGINS = [o for o in os.environ.get("TMS_CORS", "*").split(",") if o]
 DEMO_COMPANY = "Harborline Freight"
+# Accounts and hosting
+THROTTLE = os.environ.get("TMS_THROTTLE", "1") == "1"  # slow down password guessing; tests turn it off
+MAX_GUESTS = int(os.environ.get("TMS_MAX_GUESTS", "150"))  # try-the-demo companies kept at once
+GUEST_IDLE_HOURS = float(os.environ.get("TMS_GUEST_IDLE_HOURS", "24"))  # a guest demo nobody opened for this long is removed
+IDLE_PAUSE_SECONDS = float(os.environ.get("TMS_IDLE_PAUSE_SECONDS", "120"))  # a company's clock waits when nobody has it open
+BACKGROUND_CLOCK = os.environ.get("TMS_BACKGROUND_CLOCK", "1") == "1"  # tests turn it off and step the clock themselves

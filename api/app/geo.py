@@ -13,6 +13,8 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
+from . import tenant
+
 DATA = Path(__file__).parent / "data" / "roads.json"
 CONNECTOR_FACTOR = 1.25  # local streets between a dock and the highway are not straight
 EARTH_MI = 3958.8
@@ -39,9 +41,10 @@ class RoadGraph:
         self._grid: dict[tuple[int, int], list[int]] = {}
         for i, (lon, lat) in enumerate(self.nodes):
             self._grid.setdefault((int(lon), int(lat)), []).append(i)
-        self.closed: set[int] = set()  # edge ids closed by a signal
-        self._sp_cache: dict[int, tuple[list[float], list[int]]] = {}
-        self._closed_version = 0
+        # Roads closed by a signal, kept per company: one carrier's storm must not reroute another's trucks.
+        self._closed_by: dict[int | None, frozenset[int]] = {}
+        # Shortest-path trees, kept per distinct set of closed roads. Companies with nothing closed share one.
+        self._sp_caches: dict[frozenset[int], dict[int, tuple[array, array]]] = {frozenset(): {}}
 
     # -- snapping ---------------------------------------------------------
     def snap(self, lon: float, lat: float) -> int:
@@ -66,11 +69,24 @@ class RoadGraph:
         return bi
 
     # -- shortest paths ---------------------------------------------------
+    @property
+    def closed(self) -> frozenset[int]:
+        """Edge ids closed for the company the code is working for."""
+        return self._closed_by.get(tenant.company_id(), frozenset())
+
     def set_closed(self, edge_ids: set[int]) -> None:
-        if set(edge_ids) != self.closed:
-            self.closed = set(edge_ids)
-            self._sp_cache.clear()
-            self._closed_version += 1
+        key = tenant.company_id()
+        new = frozenset(edge_ids)
+        if new:
+            self._closed_by[key] = new
+        else:
+            self._closed_by.pop(key, None)
+        in_use = set(self._closed_by.values()) | {frozenset()}
+        for k in [k for k in self._sp_caches if k not in in_use]:
+            del self._sp_caches[k]
+
+    def forget_company(self, company_id: int | None) -> None:
+        self._closed_by.pop(company_id, None)
 
     def _tree(self, src: int) -> tuple[array, array]:
         """Shortest-path tree from a node: (miles to every node, edge used to reach it).
@@ -78,7 +94,9 @@ class RoadGraph:
         Paths are chosen by weighted miles (a mile on a secondary highway counts for
         more than a mile of interstate) and reported in real miles.
         """
-        hit = self._sp_cache.get(src)
+        closed = self.closed
+        cache = self._sp_caches.setdefault(closed, {})
+        hit = cache.get(src)
         if hit:
             return hit
         n = len(self.nodes)
@@ -88,7 +106,7 @@ class RoadGraph:
         cost[src] = 0.0
         miles[src] = 0.0
         pq = [(0.0, src)]
-        adj, edges, closed = self.adj, self.edges, self.closed
+        adj, edges = self.adj, self.edges
         while pq:
             d, u = heapq.heappop(pq)
             if d > cost[u]:
@@ -103,10 +121,10 @@ class RoadGraph:
                     miles[v] = miles[u] + e["mi"]
                     prev[v] = eid
                     heapq.heappush(pq, (nd, v))
-        if len(self._sp_cache) > 900:
-            for k in list(self._sp_cache)[:300]:  # drop the oldest third
-                del self._sp_cache[k]
-        self._sp_cache[src] = (miles, prev)
+        if len(cache) > 900:
+            for k in list(cache)[:300]:  # drop the oldest third
+                cache.pop(k, None)
+        cache[src] = (miles, prev)
         return miles, prev
 
     def miles(self, lon1: float, lat1: float, lon2: float, lat2: float) -> float:

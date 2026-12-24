@@ -8,16 +8,17 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import models as M
+from . import tenant
 from .importer import COST_DEFAULTS, DEFAULT_SETTINGS
 from .rating import DEFAULT_RATES
 
-_new_events: list[dict] = []  # drained by the websocket broadcaster
+_new_events: dict[int, list[dict]] = {}  # per company; drained by the websocket broadcaster
 
 
 def sim(db: Session) -> M.SimState:
-    st = db.scalars(select(M.SimState).limit(1)).first()
+    st = db.scalars(select(M.SimState).where(M.SimState.company_id == tenant.current())).first()
     if st is None:
-        raise RuntimeError("The database has no carrier loaded. Run the seed first.")
+        raise RuntimeError("This company has no carrier data loaded.")
     return st
 
 
@@ -30,7 +31,7 @@ def setting(db: Session, key: str):
 
 
 def company(db: Session) -> M.Company:
-    return db.scalars(select(M.Company).limit(1)).first()
+    return db.get(M.Company, tenant.current())
 
 
 # Cruising speed policy: (change in average mph, fuel economy multiplier). Air drag grows with the
@@ -65,16 +66,19 @@ def log(db: Session, kind: str, message: str, entity: str = "", entity_id: int |
         data: dict | None = None, ts: datetime | None = None) -> M.Event:
     ev = M.Event(ts=ts or now(db), kind=kind, entity=entity, entity_id=entity_id, actor=actor, message=message, data=data or {})
     db.add(ev)
-    _new_events.append({"ts": ev.ts.isoformat(), "kind": kind, "entity": entity, "entity_id": entity_id, "actor": actor, "message": message})
-    if len(_new_events) > 400:
-        del _new_events[:200]
+    q = _new_events.setdefault(tenant.current(), [])
+    q.append({"ts": ev.ts.isoformat(), "kind": kind, "entity": entity, "entity_id": entity_id, "actor": actor, "message": message})
+    if len(q) > 400:
+        del q[:200]
     return ev
 
 
 def drain_events() -> list[dict]:
-    out = list(_new_events)
-    _new_events.clear()
-    return out
+    return _new_events.pop(tenant.current(), [])
+
+
+def forget_company(company_id: int) -> None:
+    _new_events.pop(company_id, None)
 
 
 def touch(obj, field: str) -> None:

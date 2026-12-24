@@ -1,6 +1,8 @@
 """Harborline TMS API."""
 from __future__ import annotations
 
+import asyncio
+import json
 import random
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -13,7 +15,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer import GOALS
 from tms_optimizer.model_docs import catalog
 
-from . import analytics, billing, config, importer, planning, seed
+from . import analytics, auth, billing, carrier, config, importer, planning, tenant
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -21,34 +23,43 @@ from .geo import graph, haversine
 from .glossary import GLOSSARY
 from .rating import rate_order
 from .runtime import hub, sim_dict, snapshot
+from .sim import engine as engine_mod
 from .sim.engine import LOCK, engine
 from .sim.signals import SCENARIOS, STORMS, make_accident, make_breakdown
 
 
-def init_db(reset: bool = False, seed_value: int | None = None) -> None:
-    if reset:
+def _schema_is_current() -> bool:
+    """False for a database made before accounts existed (it held only the sample carrier)."""
+    from sqlalchemy import inspect
+    insp = inspect(dbm.engine)
+    if not insp.has_table("company"):
+        return True
+    return "public_id" in {c["name"] for c in insp.get_columns("company")} and insp.has_table("user")
+
+
+def init_db(reset: bool = False) -> None:
+    """Create the tables. ``reset`` empties the database: every company and account (used by tests)."""
+    if reset or not _schema_is_current():
         dbm.Base.metadata.drop_all(dbm.engine)
+        engine_mod.forget()
+        auth._cache.clear()
+        hub.reset()
+    dbm.check_owned()
     dbm.Base.metadata.create_all(dbm.engine)
-    with dbm.session_scope() as db:
-        if db.scalars(select(M.Company).limit(1)).first() is None:
-            importer.load_dataset(db, seed.generate(seed_value))
-            st = S.sim(db)
-            st.running = config.AUTOSTART
-            S.log(db, "demo_loaded", f"Sample carrier {config.DEMO_COMPANY} loaded: seed {st.seed}.", actor="system")
-    engine.reset_cache()
-    graph().set_closed(set())
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    hub.start()
+    if config.BACKGROUND_CLOCK:
+        hub.start()
     yield
 
 
-app = FastAPI(title="Harborline TMS", version="1.0.0", lifespan=lifespan,
+app = FastAPI(title="Harborline TMS", version="1.1.0", lifespan=lifespan, dependencies=[Depends(auth.gate)],
               description="Transportation management for an asset-owned carrier: orders, planning, dispatch, live operations and billing.")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app.include_router(auth.router)
 get_db = dbm.get_db
 
 
@@ -168,6 +179,7 @@ def get_sim(db: Session = Depends(get_db)):
 
 @app.get("/api/live")
 def live(db: Session = Depends(get_db)):
+    hub.touch(tenant.current())  # keeps the clock moving for browsers that cannot hold a websocket
     return snapshot(db, include_events=False)
 
 
@@ -218,27 +230,40 @@ def sim_settings(body: dict = Body(...)):
 
 @app.post("/api/sim/reset")
 def sim_reset(body: dict = Body(default={})):
-    with LOCK:
-        init_db(reset=True, seed_value=body.get("seed"))
-        with dbm.session_scope() as db:
-            st = S.sim(db)
-            st.running = bool(body.get("running", False))
-            return sim_dict(st)
+    """Put this company's carrier back at its first morning. Accounts and other companies are untouched."""
+    with LOCK, dbm.session_scope() as db:
+        carrier.load_sample(db, body.get("seed"), running=bool(body.get("running", False)))
+        S.log(db, "restart", "The carrier was restarted from its first morning.", actor=auth.actor())
+        return sim_dict(S.sim(db))
 
 
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
+    """Live updates for one company. The browser's first message is ``{"token": ...}``."""
     await sock.accept()
-    hub.clients.add(sock)
+    cid = None
     try:
+        first = await asyncio.wait_for(sock.receive_text(), timeout=10)
+        try:
+            token = json.loads(first).get("token")
+        except (ValueError, AttributeError):
+            token = None
+        p = await asyncio.to_thread(auth.from_token, token)
+        if p is None or not p.staff:
+            await sock.close(code=4401)
+            return
+        cid = p.company_id
+        hub.join(cid, sock)
         while True:
             await sock.receive_text()
-    except WebSocketDisconnect:
+            hub.touch(cid)
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     except Exception:
         pass
     finally:
-        hub.clients.discard(sock)
+        if cid is not None:
+            hub.leave(cid, sock)
 
 
 # ----------------------------------------------------------------------------- orders

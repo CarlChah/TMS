@@ -67,14 +67,19 @@ def validate(ds: dict) -> list[str]:
     return errs[:50]
 
 
-def load_dataset(db: Session, ds: dict) -> M.Company:
+def load_dataset(db: Session, ds: dict, company: M.Company | None = None) -> M.Company:
+    """Load a dataset into ``company``, which must hold no carrier data yet (see ``carrier.replace_carrier``)."""
     errs = validate(ds)
     if errs:
         raise ValueError("; ".join(errs))
     g = graph()
     rates = ds["company"].get("rates") or DEFAULT_RATES
-    co = M.Company(name=ds["company"]["name"], settings={"rates": rates, "costs": dict(COST_DEFAULTS)})
-    db.add(co)
+    if company is None:
+        from . import carrier
+        company = carrier.blank_company(db)
+    co = company
+    co.name = ds["company"]["name"]
+    co.settings = {**(co.settings or {}), "rates": rates, "costs": dict(COST_DEFAULTS)}
     db.flush()
     cid = co.id
     terms = {}
