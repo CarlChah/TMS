@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { STAGE_LABEL, api, fmtT, hrs, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { DocThumbs } from "./DriverPhone";
 import { Chip, Drawer, Loading, Risk, Term } from "./ui";
 
 const PHASE: Record<string, string> = { driving: "Driving", dwell: "At the dock", waiting: "Waiting for the dock to open", rest: "10-hour rest", restart: "34-hour restart", break: "30-minute break", breakdown: "Broken down" };
@@ -24,7 +25,7 @@ export function AlertCard({ a, onDone }: { a: any; onDone?: () => void }) {
   return (
     <div className={"alert " + a.severity}>
       <div className="row between">
-        <span className={"chip " + (a.severity === "red" ? "bad" : "warn")}>{a.kind === "breakdown" ? "▲ Breakdown" : a.severity === "red" ? "▲ Late" : "◆ At risk"}</span>
+        <span className={"chip " + (a.severity === "red" ? "bad" : "warn")}>{a.kind === "breakdown" ? "▲ Breakdown" : a.kind === "freight_exception" ? "◆ Freight problem" : a.kind === "defect" ? "◆ Truck defect" : a.kind === "driver_report" ? "◆ From a driver" : a.severity === "red" ? "▲ Late" : "◆ At risk"}</span>
         <span className="tiny muted mono">{fmtT(a.ts)}</span>
       </div>
       <div className="msg">{a.message}</div>
@@ -64,7 +65,9 @@ export function StopList({ stops, orders }: { stops: any[]; orders?: Record<numb
               {s.detention_min > 0 && <span style={{ color: "var(--warn2)" }}> · {hrs(s.detention_min)} detention</span>}
               {s.rescheduled && <span className="muted"> · appointment moved</span>}
             </div>
-            {ids.length > 0 && <div className="tiny muted">{ids.length === 1 && orders?.[ids[0]] ? orders[ids[0]].number : `${ids.length} shipments`}{s.pod?.signed_by ? ` · signed by ${s.pod.signed_by}` : ""}</div>}
+            {ids.length > 0 && <div className="tiny muted">{ids.length === 1 && orders?.[ids[0]] ? orders[ids[0]].number : `${ids.length} shipments`}{s.pod?.signed_by ? ` · signed by ${s.pod.signed_by}` : ""}{s.pod?.by === "driver" ? " · captured on the driver's phone" : ""}</div>}
+            {s.pod?.exceptions && s.pod.exceptions !== "none" && <div className="tiny" style={{ color: "var(--warn2)" }}>◆ {s.pod.exceptions}</div>}
+            <DocThumbs docs={s.pod?.docs} />
           </li>
         );
       })}

@@ -84,6 +84,11 @@ def throttle(key: str) -> None:
     _tries[key] = tries
 
 
+def unthrottle(key: str) -> None:
+    """Forget earlier wrong tries, for when a new secret has just been issued."""
+    _tries.pop(key, None)
+
+
 def company_by_public_id(db: Session, public_id: str | None) -> M.Company | None:
     return S.company(db)
 

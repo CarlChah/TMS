@@ -8,6 +8,8 @@ export type Overlay = { points: number[][]; color?: string; dashed?: boolean; wi
 type Props = {
   trucks?: Truck[]; signals?: Sig[]; terminals?: Terminal[]; route?: number[][]; overlays?: Overlay[]; markers?: { lon: number; lat: number; label: string; tone?: string }[];
   selected?: number | null; onSelect?: (t: Truck | null) => void; height?: number | string; focus?: "network" | "northeast"; tickMs?: number; legend?: boolean;
+  /** Points the view should frame, such as one trip's road ahead. Re-framed when the set changes. */
+  fit?: number[][];
 };
 
 const COLORS: Record<string, string> = { loaded: "#4b92f1", empty: "#ecebe8", amber: "#fab219", red: "#f29a9a", rest: "#8e8d89", idle: "#5a5a57", down: "#f29a9a" };
@@ -82,7 +84,7 @@ function circle(lon: number, lat: number, miles: number): number[][] {
 }
 const fc = (features: any[]) => ({ type: "FeatureCollection", features }) as any;
 
-export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true }: Props) {
+export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true, fit }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
@@ -214,6 +216,20 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
   const sigKey = signals.map((s) => s.id).join(",");
   const ovKey = (overlays || []).length + ":" + (overlays || []).reduce((a, o) => a + o.points.length, 0) + ":" + (route?.length || 0) + ":" + (route?.[0]?.[0] || 0);
   useEffect(() => { syncStatic(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sigKey, ovKey]);
+
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  const fitKey = fit && fit.length ? `${fit.length}:${fit[0][0].toFixed(1)}:${fit[fit.length - 1][0].toFixed(2)}:${fit[fit.length - 1][1].toFixed(2)}` : "";
+  useEffect(() => {
+    const m = map.current;
+    const pts = fitRef.current;
+    if (!m || !pts || !pts.length) return;
+    const b = new maplibregl.LngLatBounds(pts[0] as [number, number], pts[0] as [number, number]);
+    pts.forEach((p) => b.extend(p as [number, number]));
+    const go = () => m.fitBounds(b, { padding: { top: 90, bottom: 50, left: 80, right: 80 }, maxZoom: 9, duration: 0 });
+    if (m.loaded()) go(); else m.once("load", go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey]);
 
   const termKey = terminals.map((t) => t.code).join(",");
   useEffect(() => {

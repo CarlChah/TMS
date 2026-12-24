@@ -539,6 +539,7 @@ def issue_phone_access(did: int, db: Session = Depends(get_db)):
     getattr(auth, "revoke_driver", lambda *_: None)(db, d)
     S.log(db, "driver_access", f"Phone access issued for {d.name}.", "driver", d.id, "dispatcher")
     co = S.company(db)
+    getattr(auth, "unthrottle", lambda *_: None)(f"pin:{co.id}:{d.code}")  # a fresh PIN gets a fresh set of tries
     db.commit()
     return {"code": d.code, "pin": pin, "company": getattr(co, "public_id", None) or str(co.id), "set": iso(d.pin_set)}
 
