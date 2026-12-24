@@ -151,7 +151,7 @@ def _can_confirm(s: M.Stop, now: datetime) -> bool:
     if s.kind not in ("pickup", "delivery"):
         return False
     if s.status == "arrived":
-        return True
+        return s.window_open is None or now >= s.window_open  # parked outside a closed dock, there is nobody to sign yet
     return s.status == "done" and s.actual_depart is not None and now - s.actual_depart <= timedelta(hours=LATE_PAPERWORK_H) and (s.pod or {}).get("by") != "driver"
 
 
@@ -310,6 +310,8 @@ def confirm_stop(sid: int, body: dict = Body(...), db: Session = Depends(get_db)
             bad("There is nothing to sign for at this stop.")
         if s.status == "pending":
             bad("You have not arrived at this stop yet.")
+        if s.status == "arrived" and s.window_open is not None and now < s.window_open:
+            bad(f"The dock is not open yet. It opens at {s.window_open:%H:%M on %a %d %b}.")
         if not _can_confirm(s, now):
             bad("This stop is closed. Ask dispatch if the paperwork needs correcting.")
         orders = [o for o in (db.get(M.Order, i) for i in (s.order_ids or [])) if o is not None]

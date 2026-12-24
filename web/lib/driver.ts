@@ -2,7 +2,9 @@
 /** The driver's phone talks to the server through here: sign-in, the token, and a queue for when there is no signal. */
 import { apiBase } from "./api";
 
-const TOKEN = "tms_token"; // shared with the rest of the app once accounts land
+const TOKEN = "tms_token_driver"; // the driver's own slot, so a phone link opened in the office's browser does not sign the office out
+const STAFF = "tms_token"; // the office's sign-in, used when staff preview a driver's phone
+const held = () => localStorage.getItem(TOKEN) || localStorage.getItem(STAFF);
 const ROLE = "tms_driver_signed_in";
 const QUEUE = "tms_driver_queue";
 
@@ -16,7 +18,7 @@ export function previewId(): number | null {
   return v && /^\d+$/.test(v) ? +v : null;
 }
 export function signedIn(): boolean {
-  try { return !!localStorage.getItem(TOKEN) && localStorage.getItem(ROLE) === "1"; } catch { return false; }
+  try { return !!localStorage.getItem(TOKEN); } catch { return false; }  // the slot holds only a driver's sign-in: a PIN, a view-as link or a driver account
 }
 export function signOut() {
   try { localStorage.removeItem(TOKEN); localStorage.removeItem(ROLE); localStorage.removeItem(QUEUE); } catch {}
@@ -34,7 +36,7 @@ function url(path: string): string {
 export async function dapi<T = any>(path: string, opts?: { method?: string; body?: any }): Promise<T> {
   const headers: Record<string, string> = {};
   let token: string | null = null;
-  try { token = localStorage.getItem(TOKEN); } catch {}
+  try { token = held(); } catch {}
   if (token) headers.Authorization = "Bearer " + token;
   if (opts?.body !== undefined) headers["Content-Type"] = "application/json";
   if (path !== "/api/driver/login" && !signedIn() && previewId() == null) throw new SignedOut("Sign in to continue.");
@@ -67,7 +69,7 @@ export async function signIn(c: string, code: string, pin: string) {
 /** A picture fetched with the driver's sign-in, as an address an <img> can show. */
 export async function picture(id: number): Promise<string> {
   const headers: Record<string, string> = {};
-  const token = localStorage.getItem(TOKEN);
+  const token = held();
   if (token) headers.Authorization = "Bearer " + token;
   const res = await fetch(url(`/api/driver/documents/${id}`), { headers });
   if (!res.ok) throw new Error("The picture could not be loaded.");

@@ -1,4 +1,5 @@
 "use client";
+import { DocThumbs } from "./DriverPhone";
 import { useEffect } from "react";
 import { fmtT, money, num } from "@/lib/api";
 
@@ -60,6 +61,7 @@ export function ProofOfDelivery({ s, carrier }: { s: any; carrier: string }) {
         <thead><tr><th>Pallets received</th><th>Weight, lb</th><th>Exceptions</th></tr></thead>
         <tbody><tr><td>{s.pod?.pieces ?? s.pallets}</td><td>{num(s.weight)}</td><td>{s.pod?.exceptions || "none"}</td></tr></tbody>
       </table>
+      {s.pod?.docs?.length > 0 && <div style={{ margin: "10px 0" }}><h4>Signature and photos from the driver</h4><DocThumbs docs={s.pod.docs} base={`/api/portal/shipments/${s.id}/pictures`} /></div>}
       <p className="pfoot">Proof of delivery is the signed record that the receiver got the freight, and in what condition. Sample document from a demonstration system.</p>
     </>
   );

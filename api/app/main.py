@@ -356,7 +356,7 @@ def _order_inputs(db: Session, body: dict) -> dict:
     if not 0 < pallets <= 26:
         bad("Pallets must be between 1 and 26, a full 53-foot trailer.")
     if mode == "LTL" and (a.terminal_id is None or b.terminal_id is None):
-        bad("LTL service covers the Northeast terminals only. Book this as a full truckload.")
+        bad("LTL service runs only between places served by our LTL terminals. Book this as a full truckload.")
     if mode == "LTL" and (weight > 12000 or pallets > 10):
         bad("That is too big for LTL (over 12,000 lb or 10 pallets). Book it as a full truckload.")
     miles = graph().miles(a.lon, a.lat, b.lon, b.lat)

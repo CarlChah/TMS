@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiBase } from "./api";
+import { apiBase, getToken, tokenKey } from "./api";
 
-/** Where the browser keeps the sign-in key. The same name the staff sign-in uses, so one sign-in per browser. */
-export const TOKEN_KEY = "tms_token";
-export const getKey = () => (typeof window === "undefined" ? "" : window.localStorage.getItem(TOKEN_KEY) || "");
+/** Where the browser keeps a customer link's key: its own slot, so opening a customer link does not sign the office out. */
+export const TOKEN_KEY = tokenKey("portal");
+export const getKey = () => (typeof window === "undefined" ? "" : getToken() || "");
 export const setKey = (k: string) => (k ? window.localStorage.setItem(TOKEN_KEY, k) : window.localStorage.removeItem(TOKEN_KEY));
 
 export class Denied extends Error {}

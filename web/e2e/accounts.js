@@ -106,7 +106,7 @@ const SHOTS = process.env.SHOTS || require('os').tmpdir();
     await d.waitForURL(/\/driver/);
     await d.waitForTimeout(2500);
     await d.screenshot({ path: SHOTS + '/driver-phone.png' });
-    const code = await d.evaluate(async () => (await fetch('http://localhost:8000/api/orders', { headers: { Authorization: 'Bearer ' + localStorage.getItem('tms_token') } })).status);
+    const code = await d.evaluate(async () => (await fetch('http://localhost:8000/api/orders', { headers: { Authorization: 'Bearer ' + localStorage.getItem('tms_token_driver') } })).status);
     if (code !== 403) throw new Error('driver could read orders: ' + code);
     await d.goto(U + '/orders', { waitUntil: 'networkidle' });
     await d.waitForURL(/\/driver/);

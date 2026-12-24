@@ -1,16 +1,20 @@
-// Click-through of the customer portal at desktop and phone width (API on :8000 with the clock stepped forward, web on :3000).
+// Click-through of the customer portal at desktop and phone width (API on :8000, web on :3000).
 // Run from web/: node e2e/portal.js   (needs Playwright). Screenshots go to /tmp/shots.
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch();
   const errs = [];
-  const api = async (path, body) => (await fetch('http://localhost:8000' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+  const base = 'http://localhost:8000';
+  const token = (await (await fetch(base + '/api/auth/guest', { method: 'POST' })).json()).token;  // a private copy of the sample carrier
+  const api = async (path, body) => (await fetch(base + path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined })).json();
+  await api('/api/sim/control', { running: false });
+  for (let i = 0; i < 6; i++) await api('/api/sim/step', { minutes: 480 });  // two days in, so there are deliveries and invoices to look at
   const custs = (await api('/api/portal-admin/customers')).filter(c => c.active >= 3).sort((a, b) => b.active - a.active);
   const key = (await api('/api/portal-admin/links', { customer_id: custs[0].id })).key;
   for (const [name, vp] of [['desk', { width: 1366, height: 860 }], ['phone', { width: 390, height: 800 }]]) {
     const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1 });
     const p = await ctx.newPage();
-    p.on('console', m => { if (m.type() === 'error') errs.push(name + ' console: ' + m.text().slice(0, 200)); });
+    p.on('console', m => { if (m.type() === 'error' && !m.text().includes('401')) errs.push(name + ' console: ' + m.text().slice(0, 200)); });  // the signed-out portal is refused on purpose
     p.on('pageerror', e => errs.push(name + ' PAGEERROR ' + String(e).slice(0, 300)));
     p.on('response', r => { if (r.status() >= 500) errs.push('HTTP ' + r.status() + ' ' + r.url()); });
     p.on('dialog', d => d.accept());
@@ -58,6 +62,7 @@ const { chromium } = require('playwright');
     await q.goto('http://localhost:3000/track/nope', { waitUntil: 'networkidle' });
     await q.getByText('This link does not work').waitFor();
     if (name === 'desk') {
+      await ctx.addInitScript(t => localStorage.setItem('tms_token', t), token);  // the office signs in beside the customer, in the same browser
       const s = await ctx.newPage();
       await s.goto('http://localhost:3000/customers', { waitUntil: 'networkidle' });
       await s.getByText('Prices customers asked for').waitFor(); await s.waitForTimeout(800);

@@ -14,7 +14,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -197,6 +197,17 @@ def _milestones(o: M.Order, phase: str) -> list[dict]:
     return out
 
 
+def _pod(pod: dict | None, private: bool) -> dict | None:
+    """The delivery receipt as a customer may see it. The pictures the driver took are for the customer only, never the public link."""
+    if not pod:
+        return None
+    out = {k: pod.get(k) for k in ("signed_by", "time", "pieces", "expected", "exceptions", "seal") if pod.get(k) not in (None, "")}
+    out["by"] = "driver" if pod.get("by") == "driver" else "system"
+    if private:
+        out["docs"] = [{"id": int(x["id"]), "kind": str(x.get("kind") or "photo")} for x in (pod.get("docs") or []) if isinstance(x, dict) and x.get("id")]
+    return out
+
+
 def _detail(db: Session, o: M.Order, private: bool) -> dict:
     """A shipment with its live position. ``private`` adds what only the customer itself may see: money and paperwork."""
     live = _live(db, o)
@@ -214,7 +225,7 @@ def _detail(db: Session, o: M.Order, private: bool) -> dict:
     pod = None
     for e in db.scalars(select(M.Event).where(M.Event.entity == "order", M.Event.entity_id == o.id, M.Event.kind == "delivered")):
         pod = (e.data or {}).get("pod")
-    d["pod"] = pod
+    d["pod"] = _pod(pod, private)
     if not private:
         for k in ("price", "reference", "can_cancel", "freight_class", "commodity", "accessorials"):
             d.pop(k, None)
@@ -291,6 +302,17 @@ def shipments(cid: int = Depends(customer_id), db: Session = Depends(get_db), sh
 @router.get("/shipments/{oid}")
 def shipment(oid: int, cid: int = Depends(customer_id), db: Session = Depends(get_db)):
     return _detail(db, _order(db, cid, oid), private=True)
+
+
+@router.get("/shipments/{oid}/pictures/{doc_id}")
+def shipment_picture(oid: int, doc_id: int, cid: int = Depends(customer_id), db: Session = Depends(get_db)):
+    """A picture the driver took at the delivery of this shipment: the receiver's signature or the freight on the dock."""
+    o = _order(db, cid, oid)
+    shown = {x["id"] for x in ((_detail(db, o, private=True).get("pod") or {}).get("docs") or [])}
+    doc = db.get(M.Document, doc_id) if doc_id in shown else None
+    if doc is None:
+        bad("Picture not found.", 404)
+    return Response(content=doc.data, media_type=doc.mime, headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/shipments/{oid}/cancel")

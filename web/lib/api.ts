@@ -10,17 +10,35 @@ export function apiBase(): string {
 }
 
 const TOKEN_KEY = "tms_token";
+/** One browser can hold three sign-ins at once: the office's, a customer link's and a driver's. Opening a customer link
+ * or a driver's phone page in the browser the office uses must not sign the office out, so each keeps its own slot. */
+export type Area = "staff" | "portal" | "driver";
+export function areaOf(path: string): Area {
+  if (path === "/portal" || path.startsWith("/portal/") || path.startsWith("/track/")) return "portal";
+  if (path === "/driver" || path.startsWith("/driver/")) return "driver";
+  return "staff";
+}
+/** Set once the office has signed in on this browser, so signing out leads to the office sign-in and not to a customer or driver page opened here earlier. */
+export const OFFICE_SEEN = "tms_office_seen";
+export const tokenKey = (area: Area) => (area === "staff" ? TOKEN_KEY : `${TOKEN_KEY}_${area}`);
+function here(): Area {
+  return typeof window === "undefined" ? "staff" : areaOf(window.location.pathname);
+}
+/** The sign-in for the page being shown. A customer or driver page with no sign-in of its own uses the office's, which is how staff preview those pages. */
 export function getToken(): string | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(tokenKey(here())) || window.localStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
 }
-export function setToken(token: string | null) {
+export function setToken(token: string | null, area: Area = here()) {
   try {
-    if (token) window.localStorage.setItem(TOKEN_KEY, token);
-    else window.localStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      window.localStorage.setItem(tokenKey(area), token);
+      if (area === "staff") window.localStorage.setItem(OFFICE_SEEN, "1");
+    } else window.localStorage.removeItem(tokenKey(area));
   } catch {}
   window.dispatchEvent(new Event("tms-auth"));
 }
