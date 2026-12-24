@@ -34,6 +34,8 @@ realistic made-up data with one command.
 
 **Paperwork, extra charges and files.** Staff and customers store documents with each shipment (signed bills of lading, delivery receipts, photos). Paperwork details and extra charges such as detention or lumper fees are typed in or uploaded in a spreadsheet, approved, and added to the customer's invoice. Customers can file damage claims. See [docs/paperwork.md](docs/paperwork.md).
 
+**Arrival times that learn.** Every arrival time starts from miles, dock time and legal rest stops, then is corrected from the carrier's own finished trips and shown with a likely range ("ETA 14:20, likely 14:05 to 14:50"). Each forecast is stored and marked against what happened: over four simulated weeks the average miss fell from 23 to 14 minutes, almost all of it on local routes, and the range held 82% of arrivals against an aim of 80%. See [docs/arrival-times.md](docs/arrival-times.md).
+
 ![A public tracking page](docs/img/customer-tracking.png)
 
 ## Run it

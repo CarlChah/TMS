@@ -84,6 +84,10 @@ from .lab.routes import router as lab_router  # noqa: E402
 
 app.include_router(lab_router)
 
+from . import eta as eta_mod  # noqa: E402
+
+app.include_router(eta_mod.router)
+
 
 @app.exception_handler(ValueError)
 @app.exception_handler(TypeError)
@@ -123,7 +127,8 @@ def order_dict(o: M.Order, terms: dict | None = None) -> dict:
 def stop_dict(s: M.Stop) -> dict:
     return {"id": s.id, "seq": s.seq, "kind": s.kind, "name": s.name, "lon": s.lon, "lat": s.lat, "order_ids": s.order_ids, "drop_ids": s.drop_ids,
             "window_open": iso(s.window_open), "window_close": iso(s.window_close), "planned_arrive": iso(s.planned_arrive), "planned_depart": iso(s.planned_depart),
-            "eta": iso(s.eta), "actual_arrive": iso(s.actual_arrive), "actual_depart": iso(s.actual_depart), "status": s.status, "late_min": s.late_min,
+            "eta": iso(s.eta), "eta_lo": iso(s.eta_lo), "eta_hi": iso(s.eta_hi), "eta_base": iso(s.eta_base),
+            "actual_arrive": iso(s.actual_arrive), "actual_depart": iso(s.actual_depart), "status": s.status, "late_min": s.late_min,
             "detention_min": s.detention_min, "miles": round(s.miles, 1), "loaded": s.loaded, "pod": s.pod, "rescheduled": s.rescheduled, "dwell_min": s.dwell_min}
 
 
@@ -241,6 +246,8 @@ def sim_settings(body: dict = Body(...)):
                 bad(f"Unknown setting {k}.")
             if k == "real_weather" and not isinstance(v, bool):
                 bad("real_weather is true or false.")
+            if k == "learned_eta" and not isinstance(v, bool):
+                bad("learned_eta is true or false.")
             if k == "speed_policy" and v not in S.SPEED_POLICY:
                 bad("Speed policy is eco, standard or fast.")
             if k == "ftl_policy" and v not in ("optimizer", "out_and_back", "greedy"):

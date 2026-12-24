@@ -140,7 +140,8 @@ def snapshot(db, include_events: bool = True) -> dict:
         nxt = None
         if trip and stt.get("leg", 0) < len(trip.stops):
             s = trip.stops[stt.get("leg", 0)]
-            nxt = {"name": s.name, "eta": s.eta.isoformat() if s.eta else None, "kind": s.kind, "lon": s.lon, "lat": s.lat}
+            nxt = {"name": s.name, "eta": s.eta.isoformat() if s.eta else None, "eta_lo": s.eta_lo.isoformat() if s.eta_lo else None,
+                   "eta_hi": s.eta_hi.isoformat() if s.eta_hi else None, "kind": s.kind, "lon": s.lon, "lat": s.lat}
         trucks.append({"id": t.id, "unit": t.unit, "lon": round(t.lon, 4), "lat": round(t.lat, 4), "heading": round(t.heading), "status": t.status,
                        "role": t.role, "phase": stt.get("phase") if trip else None, "trip_id": trip.id if trip else None,
                        "trip": trip.number if trip else None, "kind": trip.kind if trip else None, "risk": trip.risk if trip else "ok",

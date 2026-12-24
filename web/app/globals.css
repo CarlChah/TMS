@@ -301,3 +301,6 @@ input[type=email]{height:36px;padding:0 10px;border:1px solid var(--line2);borde
 .field.miss input,.field.miss select{border-color:rgba(242,154,154,.7)}
 .pnew{grid-column:1/-1;display:grid;gap:10px 14px;grid-template-columns:140px minmax(0,1fr) minmax(0,1fr);padding:12px;border:1px dashed var(--line2);border-radius:10px}
 @media(max-width:760px){.pnew{grid-template-columns:minmax(0,1fr)}}
+/* arrival-time accuracy panel */
+.etacols{display:grid;gap:14px 22px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:900px){.etacols{grid-template-columns:minmax(0,1fr)}}

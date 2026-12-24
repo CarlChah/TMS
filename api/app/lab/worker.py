@@ -52,7 +52,8 @@ def run(spec: dict, progress=None) -> dict:
         with dbm.session_scope() as db:
             importer.load_dataset(db, ds, company=db.get(M.Company, cid))
             st = S.sim(db)
-            settings = {**st.settings, "ftl_policy": spec.get("policy", "optimizer"), "autopilot": True}
+            settings = {**st.settings, "ftl_policy": spec.get("policy", "optimizer"), "autopilot": True,
+                        "learned_eta": False}  # the lab compares planners; arrival times stay on the plain estimate in every arm
             if spec.get("objective"):
                 settings["objective"] = spec["objective"]
             st.settings = settings
