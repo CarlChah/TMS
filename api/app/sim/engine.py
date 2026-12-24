@@ -528,7 +528,8 @@ class Engine:
         return bool(driver.hands_on) and stop.kind in ("pickup", "delivery") and not (stop.pod or {}).get("confirmed")
 
     def _begin_dwell(self, db, trip, stop, stt, t) -> None:
-        rng = random.Random(S.sim(db).seed * 7919 + stop.id)
+        # keyed by what the stop is, not by its row id, so the same visit draws the same dock time whatever else was planned
+        rng = random.Random(f"{S.sim(db).seed}-{stop.kind}-{stop.location_id or stop.terminal_id}-{sorted(stop.order_ids or [])}")
         base = max(3.0, stop.dwell_min)
         actual = base * min(2.4, max(0.55, rng.lognormvariate(0.0, 0.28)))
         extra = 0.0
@@ -638,6 +639,10 @@ class Engine:
         st = S.sim(db)
         if trip.kind in ("ftl", "reposition"):
             st.counters["ftl_dirty"] = st.counters.get("ftl_dirty", False)
+        if (trip.kind == "ftl" and st.settings.get("ftl_policy") == "out_and_back" and st.settings.get("autopilot", True) and home is not None
+                and haversine(last.lon, last.lat, home.lon, home.lat) >= 40):
+            # the out-and-back rule: deliver, then drive straight home empty
+            self.send_home(db, tractor, "autopilot", "out-and-back rule").locked = True
         if trip.kind == "linehaul" and st.settings.get("autopilot", True) and tractor.home_terminal_id and tractor.terminal_id != tractor.home_terminal_id:
             # a short run turns straight round; a long one lays over and brings tomorrow night's freight back
             home = db.get(M.Terminal, tractor.home_terminal_id)
@@ -793,7 +798,7 @@ class Engine:
     def _reassign_option(self, db, trip, stop, t1, c) -> dict | None:
         busy = {x.tractor_id for x in db.scalars(select(M.Trip).where(M.Trip.status.in_(("in_progress", "dispatched", "planned"))))}
         cur = db.get(M.Tractor, trip.tractor_id)
-        reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in s.order_ids]))
+        orders = self._orders(db, [oid for s in trip.stops for oid in s.order_ids])
         best = None
         reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in (s.order_ids or [])]))
         for t in db.scalars(select(M.Tractor).where(M.Tractor.status == "available", M.Tractor.role == "otr")):
@@ -803,6 +808,9 @@ class Engine:
                 continue  # chilled freight cannot move to a dry van
             if haversine(t.lon, t.lat, stop.lon, stop.lat) > 250:
                 continue
+            trl = db.get(M.Trailer, t.trailer_id or 0)
+            if any(o.equipment == "reefer" for o in orders) and (trl is None or trl.kind != "reefer"):
+                continue  # a dry van cannot take a refrigerated load
             d = db.get(M.Driver, t.driver_id)
             mi = graph().miles(t.lon, t.lat, stop.lon, stop.lat)
             el, _, _ = drive(planning.driver_clock(d, t1), mi / c["mph"] * 60.0)
@@ -1003,6 +1011,9 @@ class _CurrentEngine:
 
     def __getattr__(self, name):
         return getattr(engine_for(tenant.current()), name)
+
+    def __setattr__(self, name, value):
+        setattr(engine_for(tenant.current()), name, value)
 
 
 engine = _CurrentEngine()

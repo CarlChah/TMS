@@ -27,6 +27,8 @@ DEFAULT_SETTINGS = {
     "replan_hours": 4,
     "ltl_goal": "profit",
     "speed_policy": "standard",  # eco | standard | fast: cruising speed, trading fuel and CO2 against time
+    "ftl_policy": "optimizer",  # optimizer | out_and_back | greedy: who plans the truckloads (the what-if lab compares them)
+    "broker_markup_pct": 0.0,  # partner carriers charge this much more when trucks are scarce
 }
 
 COST_DEFAULTS = {

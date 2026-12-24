@@ -31,6 +31,8 @@ services:
           envVarKey: RENDER_EXTERNAL_HOSTNAME
       - key: TMS_AUTOSTART
         value: "1"
+      - key: TMS_LAB_WORKERS # what-if runs, one at a time: each is a process of its own and a small instance has little memory
+        value: "1"
 
   - type: web
     name: gehirntruckop-web

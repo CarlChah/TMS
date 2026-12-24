@@ -543,11 +543,16 @@ def solve_ftl(trucks: list[Truck], loads: list[Load], dist: DistFn, spec: Object
 
 
 def solve_baseline(trucks: list[Truck], loads: list[Load], dist: DistFn, cost: CostParams | None = None,
-                   settings: Settings | None = None) -> dict:
+                   settings: Settings | None = None, return_home: bool = True, spot: str = "never") -> dict:
     """The unoptimized plan: first come, first served, nearest truck, drive home empty.
 
     This is how a dispatcher without a planner tends to work, and it is the
     yardstick the optimizer's savings are measured against.
+
+    ``return_home=False`` gives a sharper dispatcher: the truck stays where it delivered,
+    so the nearest-truck rule hands it a return load when one is waiting nearby.
+    ``spot="homeward"`` lets that dispatcher take a load-board offer when it is close
+    by and carries the truck toward home.
     """
     cost = cost or CostParams()
     settings = settings or Settings()
@@ -556,7 +561,7 @@ def solve_baseline(trucks: list[Truck], loads: list[Load], dist: DistFn, cost: C
     unserved = []
     for li in sorted(range(len(loads)), key=lambda i: loads[i].pu_open):
         load = loads[li]
-        if load.optional:
+        if load.optional and spot != "homeward":
             continue  # the manual rule does not chase load-board freight
         best = None
         for ti, truck in enumerate(trucks):
@@ -566,6 +571,8 @@ def solve_baseline(trucks: list[Truck], loads: list[Load], dist: DistFn, cost: C
             dh = sim.d(st["pos"], load.pickup)
             if dh > settings.max_deadhead:
                 continue
+            if load.optional and (dh > 120.0 or sim.d(load.drop, truck.home) > sim.d(st["pos"], truck.home) - 150.0):
+                continue  # a load-board offer is only worth it close by and heading home
             if truck.kind == "daycab" and (sim.d(truck.home, load.pickup) > settings.daycab_radius or sim.d(truck.home, load.drop) > settings.daycab_radius):
                 continue
             leg, npos, nt, nclock = sim.step(st["pos"], st["t"], st["clock"], load)
@@ -583,6 +590,9 @@ def solve_baseline(trucks: list[Truck], loads: list[Load], dist: DistFn, cost: C
         st["attrs"] = _add(st["attrs"], sim.leg_attrs(truck, load, leg))
         st["legs"].append(leg)
         st["loads"].append(li)
+        if not return_home:
+            st["pos"], st["t"], st["clock"] = npos, nt, nclock
+            continue
         # out and back: return home empty, rest, and be ready for the next call
         mi, el, hclock, _ = sim.home_leg(truck, npos, nclock)
         gal = cost.gallons(mi, 0.0, truck.mpg_factor)

@@ -421,3 +421,29 @@ def test_a_restart_keeps_driver_and_customer_logins_pointing_at_the_same_people(
     assert c.get("/api/auth/me").json()["user"]["customer_id"] == new_cust["id"]
     assert c.get("/api/portal/me").json()["customer"]["name"] == cust["name"]
     assert link.get("/api/portal/me").status_code == 401  # hand-out links end with the carrier they were made for
+
+
+def test_what_if_runs_belong_to_the_company_that_started_them(anon, tmp_path, monkeypatch):
+    from app import db as dbm
+    from app import models as M
+    from app import tenant
+    from app.lab.jobs import lab
+    a, _ = signup(anon, "ada@example.com")
+    b, _ = signup(browser(anon), "bob@example.com", company="Bolt Freight")
+    with tenant.system(), dbm.session_scope() as db:
+        ca, _cb = list(db.scalars(select(M.Company.id).order_by(M.Company.id)))
+    monkeypatch.setattr(lab, "root", tmp_path)
+    monkeypatch.setattr(lab, "_loaded", False)
+    monkeypatch.setattr(lab, "runs", {})
+    monkeypatch.setattr(lab, "_examples", True, raising=False)
+    lab._load()
+    run = {"id": "runofa", "created": "2026-12-24T00:00:00+00:00", "status": "done", "shock": {"type": "storm"}, "shock_text": "", "policies": ["optimizer"],
+           "worlds": 1, "seed": 7, "days": 2, "objective": None, "arms": [], "summary": None, "error": "", "version": lab.version, "company_id": ca}
+    lab.runs["runofa"] = run
+    assert [r["id"] for r in a.get("/api/lab/runs").json()] == ["runofa"]
+    assert a.get("/api/lab/runs/runofa").status_code == 200
+    assert b.get("/api/lab/runs").json() == []
+    assert b.get("/api/lab/runs/runofa").status_code == 404
+    assert b.delete("/api/lab/runs/runofa").status_code == 404
+    assert "runofa" in lab.runs
+    assert a.delete("/api/lab/runs/runofa").status_code == 200
