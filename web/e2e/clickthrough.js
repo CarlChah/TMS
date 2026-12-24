@@ -70,9 +70,10 @@ const { chromium } = require('playwright');
     await go('/');
     const t0 = await p.locator('header, .simbar, body').first().innerText();
     await p.getByRole('button', { name: '600×' }).click();
-    await p.getByRole('button', { name: 'Run', exact: true }).click();
+    const run = p.getByRole('button', { name: 'Run', exact: true });
+    if (await run.count()) await run.click(); // a new company's clock is already running
     await p.waitForTimeout(8000);
-    const clock = async () => (await p.evaluate(() => fetch('http://localhost:8000/api/sim').then(r => r.json()))).now;
+    const clock = async () => (await p.evaluate(() => fetch('http://localhost:8000/api/sim', { headers: { Authorization: 'Bearer ' + localStorage.getItem('tms_token') } }).then(r => r.json()))).now;
     const a = await clock(); await p.waitForTimeout(3000); const c2 = await clock();
     if (a === c2) throw new Error('clock did not move: ' + a);
     await p.getByRole('button', { name: /pause|stop/i }).first().click();
