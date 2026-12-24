@@ -17,6 +17,7 @@ Roles: ``owner`` and ``dispatcher`` are carrier staff; ``driver`` and ``customer
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import os
@@ -207,14 +208,18 @@ def _lookup(token: str) -> Principal | None:
         co = db.get(M.Company, s.company_id)
         if u is None or co is None or not u.active:
             return None
-        if (now - co.last_seen).total_seconds() > 300:
-            co.last_seen = now
+        stale = (now - co.last_seen).total_seconds() > 300
         p = Principal(user_id=u.id, company_id=u.company_id, role=u.role, name=u.name, email=u.email, driver_id=u.driver_id,
                       customer_id=u.customer_id, session_id=s.id, guest=co.kind == "guest")
         if len(_cache) > 5000:
             _cache.clear()
         _cache[h] = (time.monotonic(), p, s.expires)
-        return p
+    if stale:  # note that the company is in use, which keeps a guest demo from being cleaned up
+        with LOCK, tenant.system(), tenant.writing(), dbm.session_scope() as db:
+            co = db.get(M.Company, p.company_id)
+            if co is not None:
+                co.last_seen = now
+    return p
 
 
 def from_token(token: str | None) -> Principal | None:
@@ -238,6 +243,7 @@ async def gate(conn: HTTPConnection) -> None:
     """Runs before every request: who is calling, for which company, and may they call this route."""
     _principal.set(None)
     tenant.set_for_request(tenant.UNSET)
+    tenant.set_writing_for_request(False)
     if conn.scope["type"] != "http":
         return  # the websocket signs in with its first message
     path = conn.url.path
@@ -246,9 +252,11 @@ async def gate(conn: HTTPConnection) -> None:
     p = await run_in_threadpool(_lookup, token) if token else None
     if p is None:
         if is_open:
+            tenant.set_writing_for_request(conn.scope.get("method") not in ("GET", "HEAD", "OPTIONS"))
             return
         raise HTTPException(401, "Sign in to continue." if not token else "Your sign-in has ended. Sign in again.")
     _principal.set(p)
+    tenant.set_writing_for_request(conn.scope.get("method") not in ("GET", "HEAD", "OPTIONS"))
     if is_open and not path.startswith("/api/auth/"):
         return  # open routes pick their own company
     if not is_open and not allowed(p, path):
@@ -337,7 +345,18 @@ def _session_reply(db: Session, user: M.User, days: float = SESSION_DAYS) -> dic
 router = APIRouter()
 
 
+def writes(fn):
+    """Routes that change account data take the engine lock first, so they never collide with the clock's writes
+    (SQLite allows one writer at a time and refuses a second one outright)."""
+    @functools.wraps(fn)
+    def inner(*a, **kw):
+        with LOCK:
+            return fn(*a, **kw)
+    return inner
+
+
 @router.post("/api/auth/signup")
+@writes
 def signup(conn: HTTPConnection, body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     """Create an account. With an invite code the person joins that company; signed in as a guest they keep
     the guest company and everything done in it; otherwise a new company starts with its own sample carrier."""
@@ -370,8 +389,7 @@ def signup(conn: HTTPConnection, body: dict = Body(...), db: Session = Depends(d
         else:
             account = _clean_name(body.get("company"), "your company's name")
             pw_hash = hash_secret(password)
-            with LOCK:  # loading a carrier is a big write; keep the clock out of the way
-                co = carrier.create_company(db, account_name=account)
+            co = carrier.create_company(db, account_name=account)
             user = M.User(company_id=co.id, email=email, name=name, password_hash=pw_hash, role="owner", created=now)
             db.add(user)
             db.flush()
@@ -381,6 +399,7 @@ def signup(conn: HTTPConnection, body: dict = Body(...), db: Session = Depends(d
 
 
 @router.post("/api/auth/login")
+@writes
 def login(conn: HTTPConnection, body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     email = str(body.get("email") or "").strip().lower()
     throttle("login:" + _client(conn), limit=30)
@@ -396,6 +415,7 @@ def login(conn: HTTPConnection, body: dict = Body(...), db: Session = Depends(db
 
 
 @router.post("/api/auth/guest")
+@writes
 def guest(conn: HTTPConnection, db: Session = Depends(dbm.get_db)):
     """Try the TMS without an account: a private, temporary copy of the sample carrier."""
     throttle("guest:" + _client(conn), limit=6, per_seconds=3600)
@@ -403,8 +423,7 @@ def guest(conn: HTTPConnection, db: Session = Depends(dbm.get_db)):
         n = db.scalar(select(func.count()).select_from(M.Company).where(M.Company.kind == "guest")) or 0
         if n >= config.MAX_GUESTS:
             raise HTTPException(503, "The demo is full right now. Create a free account, or try again in a little while.")
-        with LOCK:
-            co = carrier.create_company(db, kind="guest")
+        co = carrier.create_company(db, kind="guest")
         user = M.User(company_id=co.id, name="Guest", role="owner", created=utcnow())
         db.add(user)
         db.flush()
@@ -419,6 +438,7 @@ def me(db: Session = Depends(dbm.get_db)):
 
 
 @router.post("/api/auth/logout")
+@writes
 def logout(db: Session = Depends(dbm.get_db)):
     p = _principal.get()
     if p is not None and p.session_id is not None:
@@ -428,6 +448,7 @@ def logout(db: Session = Depends(dbm.get_db)):
 
 
 @router.post("/api/auth/password")
+@writes
 def change_password(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     p = principal()
     throttle(f"password:{p.user_id}", limit=8)
@@ -489,6 +510,7 @@ def team(db: Session = Depends(dbm.get_db)):
 
 
 @router.post("/api/team/invites")
+@writes
 def create_invite(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     """A one-time link that lets someone join this company. The code is shown once."""
     p = _owner()
@@ -506,6 +528,7 @@ def create_invite(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
 
 
 @router.delete("/api/team/invites/{iid}")
+@writes
 def cancel_invite(iid: int, db: Session = Depends(dbm.get_db)):
     _owner()
     inv = db.get(M.Invite, iid)
@@ -517,6 +540,7 @@ def cancel_invite(iid: int, db: Session = Depends(dbm.get_db)):
 
 
 @router.patch("/api/team/users/{uid}")
+@writes
 def update_user(uid: int, body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     p = _owner()
     u = db.get(M.User, uid)
@@ -536,6 +560,7 @@ def update_user(uid: int, body: dict = Body(...), db: Session = Depends(dbm.get_
 
 
 @router.post("/api/team/preview")
+@writes
 def preview(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     """A 24-hour link that opens the driver view or the customer portal as one driver or customer, with no password."""
     principal()

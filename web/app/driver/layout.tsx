@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./driver.css";
 
 export const metadata: Metadata = {
-  title: "Harborline Driver",
+  title: "GehirnTruckOp Driver",
   description: "Your trip, stops, hours and messages.",
   manifest: "/driver.webmanifest",
   appleWebApp: { capable: true, title: "Driver", statusBarStyle: "black-translucent" },

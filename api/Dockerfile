@@ -9,4 +9,5 @@ COPY api ./api
 WORKDIR /srv/api
 EXPOSE 8000
 # One worker on purpose: the live engine keeps the simulation clock in this process.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+# PORT is set by the host when the API runs online; 8000 otherwise.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips=*"]

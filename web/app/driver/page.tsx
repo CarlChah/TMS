@@ -188,7 +188,7 @@ function SignIn({ error, onDone }: { error: string; onDone: () => void }) {
   return (
     <form className="dv-signin" onSubmit={go}>
       <div>
-        <div className="eyebrow">Harborline TMS</div>
+        <div className="eyebrow">GehirnTruckOp TMS</div>
         <h1 style={{ fontSize: 38, marginTop: 4 }}>Driver sign-in</h1>
         <p className="muted" style={{ marginTop: 8 }}>Your trip, stops, driving hours and messages, on your phone. Dispatch gives you a driver code and a six-digit PIN, or a link that fills them in.</p>
       </div>

@@ -1,4 +1,4 @@
-# Harborline TMS: web + API + PostgreSQL.
+# GehirnTruckOp TMS: web + API + PostgreSQL.
 #   docker compose up --build      then open http://localhost:3000
 services:
   db:

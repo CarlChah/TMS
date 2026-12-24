@@ -1,4 +1,4 @@
-# Harborline TMS
+# GehirnTruckOp TMS
 
 A transportation management system for a trucking company that owns its trucks.
 It plans full-truckload and less-than-truckload freight, finds paying loads for the
@@ -41,7 +41,8 @@ With Docker:
 docker compose up --build
 ```
 
-Then open <http://localhost:3000>. The API is at <http://localhost:8000/docs>.
+Then open <http://localhost:3000> and choose **Try the demo without an account**, or create an account (see [Accounts](#accounts)).
+The API is at <http://localhost:8000/docs>.
 
 Without Docker (Python 3.11+ and Node 20+):
 
@@ -153,6 +154,10 @@ make test
 | `TMS_SIM_START` | `2027-01-11T04:00:00` | First morning of the demo, a Monday, in network (US Eastern) time |
 | `TMS_AUTOSTART` | `1` | Start the clock when the API starts |
 | `NEXT_PUBLIC_API_URL` | same host, port 8000 | Where the web app finds the API |
+| `TMS_CORS` | `*` | Web addresses allowed to call the API from a browser. Online, the web app's address |
+| `TMS_MAX_GUESTS` | 150 | How many try-the-demo companies are kept at once |
+| `TMS_GUEST_IDLE_HOURS` | 24 | A guest demo nobody opened for this long is removed |
+| `TMS_IDLE_PAUSE_SECONDS` | 120 | A company's clock waits when nobody has had it open for this long |
 
 ## What comes next
 
@@ -160,3 +165,45 @@ make test
 - **Google Maps**: live traffic and drive times behind the existing provider interface.
 
 Map data: [Natural Earth](https://www.naturalearthdata.com), public domain.
+
+## Accounts
+
+Opening the app asks you to sign in. There are three ways in:
+
+- **Try the demo without an account.** You get a private copy of the sample carrier. It is removed after a day without use.
+- **Create an account.** Your company gets its own carrier, saved in the database: sign in from any device and it is as you left it.
+  A guest demo can be turned into an account without losing anything (top right, "Save to an account").
+- **An invite link** from a company's owner (Team page), for a dispatcher, a driver or a customer.
+
+Who sees what:
+
+| Role | Sees |
+|---|---|
+| Owner, dispatcher | Everything in their own company. The owner also manages the team |
+| Driver | The phone view, for their own trips only |
+| Customer | The customer portal, for their own shipments only |
+
+Companies are kept apart below the screens, in the database layer: every request runs for one company and every query
+is limited to it (`api/app/tenant.py`, `api/app/db.py`). A table that carries `company_id` must inherit `Owned`, and the API
+refuses to start if one does not. `api/tests/test_accounts.py` checks that two companies never see or change each other's data.
+
+Passwords are stored as scrypt hashes and sign-in tokens as SHA-256 hashes, so a copy of the database signs nobody in.
+There is no "forgot my password" email yet, because the app sends no email.
+
+A company's clock only runs while someone from that company has the app open, so idle companies cost nothing.
+
+## Putting it online
+
+`render.yaml` describes the whole stack for [Render](https://render.com): API, web app and PostgreSQL.
+
+1. Create a Render account and connect it to GitHub.
+2. Dashboard > New > Blueprint > choose this repository. Render reads `render.yaml` and builds everything.
+3. Open the address Render shows for `gehirntruckop-web`.
+
+After that every merge to `main` goes online by itself. As written it uses Render's free plan: services sleep after
+15 minutes without visitors and take about a minute to wake, and the free database is removed after 30 days unless upgraded.
+The comments in `render.yaml` say which three lines to change for an always-on site. A custom domain such as `tms.example.com`
+is added in Render's dashboard under the web service's settings.
+
+The API must run as a single process (it keeps each company's live engine in memory), so it suits a host that runs a
+long-lived container, not a serverless one.

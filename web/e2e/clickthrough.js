@@ -12,6 +12,12 @@ const { chromium } = require('playwright');
   const go = async u => { await p.goto('http://localhost:3000' + u, { waitUntil: 'networkidle' }); await p.waitForTimeout(1200); };
   const step = async (name, fn) => { try { await fn(); log('ok   ', name); } catch (e) { log('FAIL ', name, '::', String(e.message).split('\n')[0].slice(0, 220)); await p.screenshot({ path: '/tmp/fail-' + name.replace(/\W+/g, '_') + '.png' }); } };
 
+  await step('enter as a guest', async () => {
+    await p.goto('http://localhost:3000/signin', { waitUntil: 'networkidle' });
+    await p.getByRole('button', { name: 'Try the demo without an account' }).click();
+    await p.waitForURL('http://localhost:3000/');
+    await p.waitForTimeout(1500);
+  });
   await step('book an FTL order', async () => {
     await go('/orders');
     await p.getByRole('button', { name: 'New order' }).click();

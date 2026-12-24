@@ -10,7 +10,13 @@ SEED = int(os.environ.get("TMS_SEED", "7"))
 SIM_START = datetime.fromisoformat(os.environ.get("TMS_SIM_START", "2027-01-11T04:00:00"))
 SIM_DAYS = int(os.environ.get("TMS_SIM_DAYS", "14"))
 AUTOSTART = os.environ.get("TMS_AUTOSTART", "1") == "1"
-CORS_ORIGINS = [o for o in os.environ.get("TMS_CORS", "*").split(",") if o]
+def _origin(o: str) -> str:
+    o = o.strip().rstrip("/")
+    return o if o == "*" or "://" in o else "https://" + o  # a bare host name, as a hosting service hands it over
+
+
+# Which web addresses may call the API from a browser. "*" (any) suits a laptop; online it is the web app's address.
+CORS_ORIGINS = [_origin(o) for o in os.environ.get("TMS_CORS", "*").split(",") if o.strip()]
 DEMO_COMPANY = "Harborline Freight"
 # Accounts and hosting
 THROTTLE = os.environ.get("TMS_THROTTLE", "1") == "1"  # slow down password guessing; tests turn it off

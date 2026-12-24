@@ -106,12 +106,12 @@ hub = Hub()
 def sweep() -> None:
     from . import auth
 
-    with LOCK, dbm.session_scope() as db:
+    with LOCK, tenant.writing(), dbm.session_scope() as db:
         auth.sweep(db)
 
 
 def tick(company_id: int, elapsed: float) -> dict | None:
-    with LOCK, tenant.use(company_id):
+    with LOCK, tenant.use(company_id), tenant.writing():
         with dbm.session_scope() as db:
             try:
                 st = S.sim(db)

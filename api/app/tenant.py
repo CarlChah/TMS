@@ -58,3 +58,27 @@ def system():
         yield
     finally:
         _current.reset(tok)
+
+
+# -- write intent ------------------------------------------------------------------------------
+# SQLite lets one connection write at a time, and refuses a writer whose earlier read has gone
+# stale. Work that is going to write says so, and takes the write lock when its transaction opens
+# (see db.py). PostgreSQL ignores this.
+_writing: ContextVar[bool] = ContextVar("tms_writing", default=False)
+
+
+def is_writing() -> bool:
+    return _writing.get()
+
+
+def set_writing_for_request(value: bool) -> None:
+    _writing.set(value)
+
+
+@contextmanager
+def writing():
+    tok = _writing.set(True)
+    try:
+        yield
+    finally:
+        _writing.reset(tok)

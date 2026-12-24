@@ -1,4 +1,4 @@
-"""Harborline TMS API."""
+"""GehirnTruckOp TMS API."""
 from __future__ import annotations
 
 import asyncio
@@ -57,7 +57,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Harborline TMS", version="1.1.0", lifespan=lifespan, dependencies=[Depends(auth.gate)],
+app = FastAPI(title="GehirnTruckOp TMS", version="1.1.0", lifespan=lifespan, dependencies=[Depends(auth.gate)],
               description="Transportation management for an asset-owned carrier: orders, planning, dispatch, live operations and billing.")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
                    expose_headers=["Content-Disposition"])

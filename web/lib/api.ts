@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export function apiBase(): string {
   const env = process.env.NEXT_PUBLIC_API_URL;
-  if (env) return env.replace(/\/$/, "");
+  // A bare host name (as a hosting service hands it over) means https.
+  if (env) return (env.includes("://") ? env : "https://" + env).replace(/\/$/, "");
   if (typeof window === "undefined") return "http://localhost:8000";
   return `${window.location.protocol}//${window.location.hostname}:8000`;
 }

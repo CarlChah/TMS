@@ -45,13 +45,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <header className="nav">
-        <Link href="/" className="brand" aria-label={`${own ? meta.company : "Harborline"} TMS home`}>
+        <Link href="/" className="brand" aria-label="GehirnTruckOp TMS home">
           <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="14" fill="#16171a" />
             <g fill="#4b92f1"><rect x="8" y="26" width="30" height="20" rx="3" /><path d="M40 31h9l7 8v7H40z" /></g>
             <g fill="#ecebe8"><circle cx="18" cy="49" r="5" /><circle cx="47" cy="49" r="5" /></g>
           </svg>
-          <span>{own ? meta.company : "Harborline"} <small>TMS</small></span>
+          <span>GehirnTruckOp <small>TMS</small></span>
         </Link>
         <nav className="navlinks" aria-label="Screens">
           {LINKS.map(([href, label]) => (
@@ -65,7 +65,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <div className="acct">
           <span className="who" title={me?.user.email || "Guest demo"}>
             <b>{me?.company.guest ? "Guest demo" : me?.company.name}</b>
-            <small>{me?.company.guest ? "not saved to an account" : me?.user.name}</small>
+            <small>{me?.company.guest ? "not saved to an account" : me?.user.name}{meta?.company ? ` · ${meta.company}` : ""}</small>
           </span>
           {me?.company.guest
             ? <Link href="/signin?mode=create" className="pill sm cta" title="Create an account and keep everything in this demo">Save to an account</Link>

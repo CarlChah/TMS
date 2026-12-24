@@ -42,13 +42,23 @@ def make_engine(url: str | None = None):
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
     if url.startswith("sqlite"):
-        kw = {"connect_args": {"check_same_thread": False}}
+        kw = {"connect_args": {"check_same_thread": False, "timeout": 30}}
         if ":memory:" in url or url.endswith("://"):
             kw["poolclass"] = StaticPool
         eng = create_engine(url, **kw)
+        on_disk = "poolclass" not in kw
+
+        if on_disk:
+            @event.listens_for(eng, "begin")
+            def _begin(conn):
+                # Take the write lock up front for work that will write, and wait for it, rather than
+                # fail later when a read turns into a write.
+                conn.exec_driver_sql("BEGIN IMMEDIATE" if tenant.is_writing() else "BEGIN")
 
         @event.listens_for(eng, "connect")
         def _pragma(dbapi, _):
+            if on_disk:
+                dbapi.isolation_level = None  # the driver stops opening transactions itself; _begin does it
             cur = dbapi.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA synchronous=NORMAL")

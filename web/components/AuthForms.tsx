@@ -6,13 +6,13 @@ import { useAuth } from "@/lib/auth";
 
 export function Brand() {
   return (
-    <Link href="/" className="brand" aria-label="Harborline TMS home">
+    <Link href="/" className="brand" aria-label="GehirnTruckOp TMS home">
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true">
         <rect width="64" height="64" rx="14" fill="#16171a" />
         <g fill="#4b92f1"><rect x="8" y="26" width="30" height="20" rx="3" /><path d="M40 31h9l7 8v7H40z" /></g>
         <g fill="#ecebe8"><circle cx="18" cy="49" r="5" /><circle cx="47" cy="49" r="5" /></g>
       </svg>
-      <span>Harborline <small>TMS</small></span>
+      <span>GehirnTruckOp <small>TMS</small></span>
     </Link>
   );
 }

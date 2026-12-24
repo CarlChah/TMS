@@ -6,7 +6,7 @@ import { AuthProvider } from "@/lib/auth";
 import Frame from "@/components/Frame";
 
 export const metadata: Metadata = {
-  title: "Harborline TMS · Fleet planning and live operations",
+  title: "GehirnTruckOp TMS · Fleet planning and live operations",
   description: "A transportation management system for an asset-owned carrier: orders, FTL and LTL planning, backhaul optimization, live operations and billing.",
 };
 
