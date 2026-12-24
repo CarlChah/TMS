@@ -62,9 +62,14 @@ jobs:
       - name: The API serves the sample carrier and the clock moves
         run: |
           curl -fsS http://localhost:8000/api/health
-          curl -fsS http://localhost:8000/api/meta | grep -q "Harborline Freight"
-          curl -fsS -X POST http://localhost:8000/api/sim/step -H 'content-type: application/json' -d '{"minutes":180}' | grep -q '"now"'
-          curl -fsS http://localhost:8000/api/analytics/overview | grep -q '"trucks_total"'
+          # the API needs a sign-in, so try the demo the way a visitor does and use that sign-in
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/meta)" = 401
+          TOKEN=$(curl -fsS -X POST http://localhost:8000/api/auth/guest | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          AUTH="Authorization: Bearer $TOKEN"
+          curl -fsS -H "$AUTH" http://localhost:8000/api/meta | grep -q "Harborline Freight"
+          curl -fsS -H "$AUTH" -X POST http://localhost:8000/api/sim/step -H 'content-type: application/json' -d '{"minutes":180}' | grep -q '"now"'
+          curl -fsS -H "$AUTH" http://localhost:8000/api/analytics/overview | grep -q '"trucks_total"'
+          curl -fsS -H "$AUTH" http://localhost:8000/api/paperwork/overview | grep -q '"pending"'
       - name: The web app answers
         run: |
           for i in $(seq 1 20); do curl -fsS http://localhost:3000/ -o /tmp/home.html && break || sleep 3; done
