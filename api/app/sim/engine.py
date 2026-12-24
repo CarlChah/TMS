@@ -795,6 +795,7 @@ class Engine:
         cur = db.get(M.Tractor, trip.tractor_id)
         reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in s.order_ids]))
         best = None
+        reefer = any(o.equipment == "reefer" for o in self._orders(db, [oid for s in trip.stops for oid in (s.order_ids or [])]))
         for t in db.scalars(select(M.Tractor).where(M.Tractor.status == "available", M.Tractor.role == "otr")):
             if t.id in busy or not t.driver_id:
                 continue

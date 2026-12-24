@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer import GOALS
 from tms_optimizer.model_docs import catalog
 
-from . import analytics, auth, billing, carrier, config, importer, paperwork, planning, portal, tenant
+from . import analytics, auth, billing, carrier, config, importer, paperwork, planning, portal, seed, tenant
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -244,9 +244,15 @@ def sim_settings(body: dict = Body(...)):
 
 @app.post("/api/sim/reset")
 def sim_reset(body: dict = Body(default={})):
-    """Put this company's loaded carrier, sample or uploaded, back to its first morning. Accounts and other companies are untouched."""
+    """Put this company's loaded carrier, sample or uploaded, back to its first morning. Accounts and other companies are untouched.
+
+    ``network`` (regional or national) switches the size of the sample carrier.
+    """
+    net = body.get("network")
+    if net is not None and net not in seed.NETWORKS:
+        bad("Network is regional or national.")
     with LOCK, dbm.session_scope() as db:
-        carrier.restart(db, seed_value=body.get("seed"))
+        carrier.restart(db, seed_value=body.get("seed"), want="sample" if net else None, network=net)
         st = S.sim(db)
         st.running = bool(body.get("running", False))
         S.log(db, "restart", "The carrier was restarted from its first morning.", actor=auth.actor())

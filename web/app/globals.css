@@ -294,3 +294,4 @@ input[type=email]{height:36px;padding:0 10px;border:1px solid var(--line2);borde
 .linklike:hover{color:#fff;text-decoration-color:#fff}
 .btn.on{background:rgba(75,146,241,.16);border-color:rgba(75,146,241,.6);color:#cfe1fb}
 [data-paperwork] td,[data-shipment-documents] td{vertical-align:top}
+.pillsel{height:30px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--ink2);font:500 13px/1 var(--body);padding:0 10px;width:auto;max-width:190px;cursor:pointer}

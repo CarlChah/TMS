@@ -104,25 +104,86 @@ REEFER = {"Refrigerated food", "Produce", "Pharmaceuticals"}
 FLEET = {"BOS": (14, 5, 5), "PWM": (2, 2, 1), "HFD": (4, 2, 2), "ALB": (3, 2, 1), "EWR": (6, 3, 2), "HAR": (4, 2, 2)}
 
 
+# ---------------------------------------------------------------------------
+# The national network: the same carrier grown to a few hundred trucks, with yards across the
+# country and drivers domiciled at the larger ones. It exists to show the planner at scale.
+# ---------------------------------------------------------------------------
+NATIONAL_MARKETS = [
+    ("LAX", "Los Angeles Yard", "Los Angeles", "CA", -118.2200, 33.9900), ("PHX", "Phoenix Yard", "Phoenix", "AZ", -112.1500, 33.4300),
+    ("DEN", "Denver Yard", "Denver", "CO", -104.9400, 39.7900), ("MCI", "Kansas City Yard", "Kansas City", "MO", -94.5300, 39.1300),
+    ("MSP", "Minneapolis Yard", "Minneapolis", "MN", -93.2100, 44.9500), ("STL", "St. Louis Yard", "St. Louis", "MO", -90.2300, 38.6600),
+    ("MEM", "Memphis Yard", "Memphis", "TN", -90.0000, 35.0700), ("BNA", "Nashville Yard", "Nashville", "TN", -86.7200, 36.1400),
+    ("HOU", "Houston Yard", "Houston", "TX", -95.2900, 29.7700), ("MIA", "Miami Yard", "Miami", "FL", -80.3100, 25.8300),
+    ("IND", "Indianapolis Yard", "Indianapolis", "IN", -86.2300, 39.7300), ("DTW", "Detroit Yard", "Detroit", "MI", -83.1500, 42.3000),
+]
+NATIONAL_TOWNS = {
+    "LAX": [("Los Angeles", "CA", -118.243, 34.052), ("Ontario", "CA", -117.651, 34.063), ("Long Beach", "CA", -118.193, 33.770), ("Fontana", "CA", -117.435, 34.092)],
+    "PHX": [("Phoenix", "AZ", -112.074, 33.448), ("Mesa", "AZ", -111.831, 33.415), ("Glendale", "AZ", -112.186, 33.539)],
+    "DEN": [("Denver", "CO", -104.990, 39.739), ("Aurora", "CO", -104.832, 39.729), ("Commerce City", "CO", -104.934, 39.808)],
+    "MCI": [("Kansas City", "MO", -94.579, 39.100), ("Olathe", "KS", -94.819, 38.881), ("Independence", "MO", -94.415, 39.091)],
+    "MSP": [("Minneapolis", "MN", -93.265, 44.978), ("St. Paul", "MN", -93.090, 44.954), ("Eagan", "MN", -93.167, 44.804)],
+    "STL": [("St. Louis", "MO", -90.199, 38.627), ("Edwardsville", "IL", -89.953, 38.811), ("St. Charles", "MO", -90.481, 38.784)],
+    "MEM": [("Memphis", "TN", -90.049, 35.150), ("Southaven", "MS", -90.012, 34.989), ("West Memphis", "AR", -90.185, 35.147)],
+    "BNA": [("Nashville", "TN", -86.781, 36.163), ("Murfreesboro", "TN", -86.390, 35.846), ("Lebanon", "TN", -86.291, 36.208)],
+    "HOU": [("Houston", "TX", -95.369, 29.760), ("Pasadena", "TX", -95.209, 29.691), ("Katy", "TX", -95.824, 29.786)],
+    "MIA": [("Miami", "FL", -80.192, 25.762), ("Hialeah", "FL", -80.278, 25.858), ("Fort Lauderdale", "FL", -80.137, 26.122)],
+    "IND": [("Indianapolis", "IN", -86.158, 39.768), ("Plainfield", "IN", -86.399, 39.704), ("Greenwood", "IN", -86.107, 39.614)],
+    "DTW": [("Detroit", "MI", -83.046, 42.331), ("Dearborn", "MI", -83.176, 42.322), ("Toledo", "OH", -83.556, 41.653)],
+}
+NATIONAL_SHIPPERS = [
+    ("Pacific Harbor Imports", "Consumer goods", "LAX"), ("Inland Empire Apparel", "Apparel", "LAX"), ("San Gabriel Produce", "Produce", "LAX"),
+    ("Sonoran Electronics", "Electronics", "PHX"), ("Salt River Building Supply", "Building materials", "PHX"),
+    ("Front Range Brewing", "Food and beverage", "DEN"), ("Mile High Outdoor Gear", "Consumer goods", "DEN"),
+    ("Heartland Grain Foods", "Food and beverage", "MCI"), ("Missouri Valley Auto Parts", "Auto parts", "MCI"),
+    ("North Star Medical", "Medical devices", "MSP"), ("Twin Cities Dairy", "Refrigerated food", "MSP"),
+    ("Gateway Chemicals", "Chemicals", "STL"), ("Riverfront Packaging", "Paper and packaging", "STL"),
+    ("Bluff City Distribution", "Consumer goods", "MEM"), ("Delta Appliance", "Appliances", "MEM"), ("Mid-South Hardware", "Hardware", "MEM"),
+    ("Cumberland Auto Components", "Auto parts", "BNA"), ("Music City Printing", "Printed matter", "BNA"),
+    ("Gulf Coast Plastics", "Plastics", "HOU"), ("Bayou Industrial Supply", "Industrial supply", "HOU"), ("Ship Channel Chemicals", "Chemicals", "HOU"),
+    ("Biscayne Imports", "Consumer goods", "MIA"), ("Everglades Produce", "Produce", "MIA"),
+    ("Crossroads Pharma", "Pharmaceuticals", "IND"), ("Hoosier Machinery", "Machinery", "IND"),
+    ("Motor City Stamping", "Metals", "DTW"), ("Great Lakes Furniture", "Furniture", "DTW"), ("River Rouge Auto Parts", "Auto parts", "DTW"),
+]
+# long-haul sleepers domiciled away from the Northeast, and extra ones at the Northeast terminals
+NATIONAL_SLEEPERS = {"BOS": 22, "PWM": 3, "HFD": 6, "ALB": 5, "EWR": 12, "HAR": 10, "CHI": 16, "CMH": 8, "CLT": 8, "ATL": 14, "DAL": 14,
+                     "MEM": 8, "MCI": 6, "IND": 6, "LAX": 8, "HOU": 6}
+NATIONAL_MARKET_W = {"CHI": 0.13, "CMH": 0.05, "CLT": 0.06, "ATL": 0.10, "JAX": 0.03, "DAL": 0.09, "LAX": 0.09, "PHX": 0.03, "DEN": 0.04,
+                     "MCI": 0.05, "MSP": 0.04, "STL": 0.04, "MEM": 0.07, "BNA": 0.04, "HOU": 0.06, "MIA": 0.03, "IND": 0.05, "DTW": 0.04}
+NETWORKS = ("regional", "national")
+
+
 def _jitter(rng: random.Random, lon: float, lat: float, miles: float) -> tuple[float, float]:
     ang, r = rng.uniform(0, 2 * math.pi), miles * math.sqrt(rng.random())
     return round(lon + r * math.cos(ang) / (69.17 * math.cos(math.radians(lat))), 4), round(lat + r * math.sin(ang) / 69.05, 4)
 
 
-def generate(seed: int | None = None, start: datetime | None = None, days: int | None = None, scale: float = 1.0) -> dict:
+def generate(seed: int | None = None, start: datetime | None = None, days: int | None = None, scale: float = 1.0, network: str = "regional") -> dict:
+    """The sample carrier. `network` is "regional" (62 trucks around the Northeast) or "national" (about 220 trucks coast to coast)."""
+    if network not in NETWORKS:
+        raise ValueError("Network is regional or national.")
+    national = network == "national"
     seed = config.SEED if seed is None else seed
     start = start or config.SIM_START
     days = days or config.SIM_DAYS
     rng = random.Random(seed)
     terminals = [dict(code=c, name=n, city=ci, state=st, lon=lo, lat=la, kind=k, ltl=l, doors=d) for c, n, ci, st, lo, la, k, l, d in TERMINALS]
+    TOWNS_ = dict(TOWNS)
+    shippers, shipper_home = list(SHIPPERS), list(SHIPPER_HOME)
+    n_recv_extra: dict[str, int] = {}
+    if national:
+        terminals += [dict(code=c, name=n, city=ci, state=st, lon=lo, lat=la, kind="market", ltl=False, doors=0) for c, n, ci, st, lo, la in NATIONAL_MARKETS]
+        TOWNS_.update(NATIONAL_TOWNS)
+        shippers += [(n, ind) for n, ind, _ in NATIONAL_SHIPPERS]
+        shipper_home += [h for _, _, h in NATIONAL_SHIPPERS]
+        n_recv_extra = {c: 9 for c, *_ in NATIONAL_MARKETS}
     ltl_terms = [t["code"] for t in terminals if t["ltl"]]
 
     customers, locations = [], []
-    for i, ((name, industry), home) in enumerate(zip(SHIPPERS, SHIPPER_HOME)):
+    for i, ((name, industry), home) in enumerate(zip(shippers, shipper_home)):
         code = f"C{i + 1:03d}"
         customers.append(dict(code=code, name=name, industry=industry, priority=rng.choices([1, 2, 3], [0.55, 0.3, 0.15])[0],
                               terms_days=rng.choice([15, 30, 30, 45]), home=home))
-        town = rng.choice(TOWNS[home])
+        town = rng.choice(TOWNS_[home])
         lon, lat = _jitter(rng, town[2], town[3], 6)
         locations.append(dict(code=f"{code}-DC", customer=code, name=f"{name} DC", city=town[0], state=town[1], lon=lon, lat=lat,
                               kind="shipper", open_hour=rng.choice([6, 7, 7, 8]), close_hour=rng.choice([16, 17, 18, 20]),
@@ -130,11 +191,12 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
     # receivers: stores, plants and job sites around every terminal and market
     kinds = ["Store", "Distribution Center", "Plant", "Warehouse", "Job Site", "Depot", "Outlet", "Clinic", "Workshop"]
     n_recv = {"BOS": 44, "PWM": 16, "HFD": 24, "ALB": 20, "EWR": 34, "HAR": 24, "CHI": 12, "CMH": 8, "CLT": 8, "ATL": 9, "JAX": 6, "DAL": 9}
+    n_recv.update(n_recv_extra)
     r = 0
     for term, n in n_recv.items():
         for _ in range(n):
             r += 1
-            town = rng.choice(TOWNS[term])
+            town = rng.choice(TOWNS_[term])
             lon, lat = _jitter(rng, town[2], town[3], 9)
             cust = rng.choice(customers)
             kind = rng.choice(kinds)
@@ -168,7 +230,11 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
                             endorsements=rng.choice(["", "", "H", "T", "HT"]), tractor=f"T-{unit}", spare=False,
                             cycle_used=round(rng.uniform(0, 26) * 60) if otr else round(rng.uniform(0, 12) * 60)))
 
-    for home, (s, c, l) in FLEET.items():
+    fleet = dict(FLEET)
+    if national:  # more long-haul trucks everywhere, and half again as many local and linehaul trucks for a busier LTL network
+        fleet = {h: (NATIONAL_SLEEPERS[h], c + (c + 1) // 2, l + (l + 1) // 2) for h, (s, c, l) in FLEET.items()}
+        fleet.update({h: (n, 0, 0) for h, n in NATIONAL_SLEEPERS.items() if h not in FLEET})
+    for home, (s, c, l) in fleet.items():
         for _ in range(s):
             add_unit(home, "sleeper", "otr")
         for _ in range(c):
@@ -179,16 +245,20 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
     away = ["CHI", "CHI", "CHI", "ATL", "ATL", "CLT", "CLT", "CMH", "CMH", "DAL", "DAL", "JAX"]
     otr = [t for t in tractors if t["role"] == "otr"]
     rng.shuffle(otr)
+    if national:
+        away = [m for m in NATIONAL_MARKET_W for _ in range(max(1, round(NATIONAL_MARKET_W[m] * 60)))]
     for t, where in zip(otr, away):
-        t["start_at"] = where
+        if where != t["home"]:
+            t["start_at"] = where
     for home in ["BOS"] * 4 + ["EWR"] * 2 + ["HFD", "ALB", "HAR", "PWM"]:
         drivers.append(dict(code=f"D{len(drivers) + 1:03d}", name=new_name(), kind="otr" if len(drivers) % 2 else "city", home=home, pay_type="mile",
                             pay_rate=0.62, endorsements="", tractor=None, spare=True, cycle_used=0))
 
     trailers = []
-    homes = [h for h, f in FLEET.items() for _ in range(sum(f))]
-    for i in range(110):
-        kind = "reefer" if i < 20 else "dryvan"
+    homes = [h for h, f in fleet.items() for _ in range(sum(f))]
+    n_trl = int(round(len(tractors) * 1.78)) if national else 110
+    for i in range(n_trl):
+        kind = "reefer" if i < (n_trl * 2) // 11 else "dryvan"
         trailers.append(dict(unit=f"{'R' if kind == 'reefer' else 'V'}-{5000 + i}", kind=kind, terminal=homes[i % len(homes)],
                              cap_weight=43500.0 if kind == "reefer" else 44000.0, cap_pallets=26.0, year=rng.choice([2017, 2018, 2019, 2020, 2021, 2022, 2023])))
 
@@ -200,14 +270,18 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
     shipper_locs = [l for l in locations if l["kind"] == "shipper"]
     ne, markets = ltl_terms, [t["code"] for t in terminals if t["kind"] == "market"]
     market_w = {"CHI": 0.28, "CMH": 0.14, "CLT": 0.16, "ATL": 0.18, "JAX": 0.10, "DAL": 0.14}
+    if national:
+        market_w = dict(NATIONAL_MARKET_W)
     orders = []
 
     def window(day: datetime, loc: dict, span: float) -> tuple[datetime, datetime]:
         o = day.replace(hour=0, minute=0) + timedelta(hours=float(loc["open_hour"]) + rng.choice([0, 0, 1, 2, 3]))
         return o, min(o + timedelta(hours=span), day.replace(hour=0, minute=0) + timedelta(hours=float(loc["close_hour"])))
 
-    n_ftl = int(round(150 * scale * days / 14))
-    n_ltl = int(round(480 * scale * days / 14))
+    n_ftl = int(round((600 if national else 150) * scale * days / 14))
+    n_ltl = int(round((720 if national else 480) * scale * days / 14))
+    # share of contract truckloads: out of the Northeast, into it, within it; the rest run market to market
+    mix = (0.24, 0.46, 0.52) if national else (0.44, 0.80, 0.92)
     weekday_w = [1.0, 1.1, 1.1, 1.05, 0.95, 0.25, 0.1]
 
     def pick_day() -> datetime:
@@ -223,18 +297,19 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
 
     for i in range(n_ftl):
         roll = rng.random()
-        if roll < 0.44:  # headhaul out of the Northeast
+        if roll < mix[0]:  # headhaul out of the Northeast
             o_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
             d_term = rng.choices(markets, [market_w[m] for m in markets])[0]
-        elif roll < 0.80:  # backhaul into the Northeast: a little scarcer than the freight going out
+        elif roll < mix[1]:  # backhaul into the Northeast: a little scarcer than the freight going out
             o_term = rng.choices(markets, [market_w[m] for m in markets])[0]
             d_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
-        elif roll < 0.92:  # regional
+        elif roll < mix[2]:  # regional
             o_term = rng.choice(ne)
             d_term = rng.choice([t for t in ne if t != o_term])
         else:  # market to market: the third side of a triangle
-            o_term = rng.choice(markets)
-            d_term = rng.choice([t for t in markets if t != o_term])
+            o_term = rng.choices(markets, [market_w[m] for m in markets])[0] if national else rng.choice(markets)
+            others = [t for t in markets if t != o_term]
+            d_term = rng.choices(others, [market_w[m] for m in others])[0] if national else rng.choice(others)
         ships = [l for l in shipper_locs if l["terminal"] == o_term]
         origin = rng.choice(ships) if ships else rng.choice(by_term[o_term])
         dest = rng.choice([l for l in by_term[d_term] if l["code"] != origin["code"]])
@@ -252,10 +327,10 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
     # down if it is left, so the planner takes it only when it beats driving home empty.
     for i in range(int(round(n_ftl * 0.65))):
         roll = rng.random()
-        if roll < 0.62:
+        if roll < (0.30 if national else 0.62):
             o_term = rng.choices(markets, [market_w[m] for m in markets])[0]
             d_term = rng.choices(ne, [10, 2, 3, 3, 5, 4])[0]
-        elif roll < 0.82:
+        elif roll < (0.86 if national else 0.82):
             o_term = rng.choice(markets)
             d_term = rng.choice([t for t in markets if t != o_term])
         else:
@@ -304,5 +379,5 @@ def generate(seed: int | None = None, start: datetime | None = None, days: int |
                            accessorials=acc, created_at=created(o, (6, 60)), transit_slack=1.0))
     orders.sort(key=lambda o: (o["pickup_open"], o["mode"]))
     return {"company": {"name": config.DEMO_COMPANY, "rates": DEFAULT_RATES}, "seed": seed, "start": start, "days": days,
-            "terminals": terminals, "customers": customers, "locations": locations, "tractors": tractors, "trailers": trailers,
+            "network": network, "terminals": terminals, "customers": customers, "locations": locations, "tractors": tractors, "trailers": trailers,
             "drivers": drivers, "orders": orders}

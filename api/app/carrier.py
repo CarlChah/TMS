@@ -132,15 +132,32 @@ def _restore_links(db: Session, links: dict) -> None:
     db.flush()
 
 
-def restart(db: Session, seed_value: int | None = None, want: str | None = None) -> M.Company:
-    """Put the loaded carrier back to its first morning, or switch to ``want`` ("sample" or "upload")."""
+def _load_sample(db: Session, seed_value: int | None, network: str | None) -> M.Company:
+    net = network or config.NETWORK
+    data = seed.generate(seed_value, network=net)
+    co = replace_carrier(db, data, "sample")
+    st = S.sim(db)
+    st.counters = {**(st.counters or {}), "network": net}
+    return co
+
+
+def restart(db: Session, seed_value: int | None = None, want: str | None = None, network: str | None = None) -> M.Company:
+    """Put the loaded carrier back to its first morning, or switch to ``want`` ("sample" or "upload").
+
+    ``network`` picks the size of the sample carrier (regional or national); left out, the sample keeps the size it has.
+    """
     which = want or source(db)
     if which == "upload":
         row = stored(db)
         if row is None:
             raise LookupError("No uploaded data is saved. Upload a workbook first.")
         return replace_carrier(db, workbook.from_json(row.payload), "upload")
-    return replace_carrier(db, seed.generate(seed_value), "sample")
+    if network is None:
+        try:
+            network = S.sim(db).counters.get("network")
+        except RuntimeError:
+            network = None
+    return _load_sample(db, seed_value, network)
 
 
 def save_upload(db: Session, ds: dict, filename: str, summary: dict) -> M.StoredDataset:
@@ -160,7 +177,7 @@ def create_company(db: Session, account_name: str = "", kind: str = "account", s
     with tenant.system():
         co = blank_company(db, account_name, kind)
     with tenant.use(co.id):
-        replace_carrier(db, seed.generate(seed_value), "sample")
+        _load_sample(db, seed_value, None)
         S.sim(db).running = config.AUTOSTART if running is None else running
         db.flush()
     return co

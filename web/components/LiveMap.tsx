@@ -93,6 +93,11 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
   const cur = useRef<Map<number, [number, number]>>(new Map());
   const props = useRef({ trucks, signals, route, overlays, realWeather, selected, onSelect, tickMs });
   props.current = { trucks, signals, route, overlays, realWeather, selected, onSelect, tickMs };
+  const wide = focus === "network" && terminals.some((t: any) => t.lon < -100);
+  useEffect(() => {
+    // the national network reaches the Pacific: widen the view once its yards are known
+    if (wide && map.current) map.current.fitBounds([[-124.5, 25.0], [-67.0, 49.0]], { padding: 24, duration: 0 });
+  }, [wide]);
   const tmarkers = useRef<maplibregl.Marker[]>([]);
   const xmarkers = useRef<maplibregl.Marker[]>([]);
 

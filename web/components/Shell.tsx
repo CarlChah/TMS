@@ -19,11 +19,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { sim, connected, control, setSetting, openAlerts, refresh, toast, meta } = useLive();
   const own = meta?.source === "upload"; // a company's uploaded data is loaded, not the sample carrier
   const [busy, setBusy] = useState(false);
-  const reset = async () => {
-    if (!window.confirm(`Restart ${own ? meta.company : "the sample carrier"} from its first morning? Everything that happened in this run is cleared. Your account, team and uploaded data stay.`)) return;
+  const reset = async (network?: string) => {
+    const net = network || sim?.network || "regional";
+    const what = net === "national" ? "the national network (198 tractors coast to coast, about 1,700 orders)" : "the regional network (62 tractors around the Northeast, about 720 orders)";
+    const which = own && !network ? meta.company : `the sample carrier on ${what}`;
+    if (!window.confirm(`Restart ${which} from its first morning? Everything that happened in this run is cleared. Your account, team and uploaded data stay.`)) return;
     setBusy(true);
     try {
-      await api("/api/sim/reset", { body: { running: false } });
+      await api("/api/sim/reset", { body: { running: false, ...(network ? { network } : {}) } });
       refresh();
       toast(`${own ? meta.company : "The demo"} is back at its first morning. Press Run to start the clock.`);
       setTimeout(() => window.location.reload(), 600);
@@ -110,7 +113,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <span className="row small muted" style={{ gap: 6 }}>
           <i className={"dot " + (connected ? "live" : "off")} /> {connected ? "Live" : "Reconnecting"}
         </span>
-        <button className="pill sm" onClick={reset} disabled={busy}>{own ? "Restart" : "Restart demo"}</button>
+        <select className="pillsel" aria-label="Sample network size" title="How big a carrier to simulate: regional is 62 trucks around the Northeast, national is 198 trucks coast to coast. Changing it restarts the sample." value={sim?.network || "regional"} disabled={busy || !sim} onChange={(e) => reset(e.target.value)}>
+          <option value="regional">Regional</option>
+          <option value="national">National</option>
+        </select>
+        <button className="pill sm" onClick={() => reset()} disabled={busy} title="Restart the sample from its first morning">Restart</button>
         {sim?.error && <div className="note bad" style={{ flexBasis: "100%" }}>The clock hit a problem and is retrying: {sim.error}</div>}
       </div>
       <main>{children}</main>
