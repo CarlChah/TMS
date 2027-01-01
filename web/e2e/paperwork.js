@@ -125,7 +125,10 @@ const API = 'http://localhost:8000';
     await p.getByText('From customer').first().waitFor();
     if (name === 'desk') {
       await p.getByText(/CLM\d+ · Shortage|CLM\d+ · Damage/).first().waitFor();
-      await p.locator('.panel.flat', { hasText: /CLM\d+/ }).getByRole('button', { name: 'Approve', exact: true }).click();
+      // approving asks for the amount inside the card (no pop-up box), filled in with what the customer claimed
+      const card = p.locator('.panel.flat', { hasText: /CLM\d+/ });
+      await card.getByRole('button', { name: 'Approve', exact: true }).click();
+      await card.getByRole('button', { name: 'Approve claim' }).click();
       await p.getByRole('button', { name: 'Mark paid' }).waitFor();
     }
     await p.waitForTimeout(500);

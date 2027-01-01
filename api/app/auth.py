@@ -46,8 +46,8 @@ STAFF = ("owner", "dispatcher")
 ROLES = ("owner", "dispatcher", "driver", "customer")
 OPEN_PREFIXES = ("/api/auth/", "/api/public/")
 OPEN_PATHS = {"/api/health", "/api/glossary", "/api/planning/models", "/api/driver/login", "/docs", "/openapi.json", "/redoc"}
-SESSION_DAYS = 30
-GUEST_DAYS = 7
+SESSION_DAYS = config.SESSION_DAYS
+GUEST_DAYS = config.GUEST_DAYS
 
 
 @dataclass(frozen=True)
@@ -582,6 +582,11 @@ def sweep(db: Session) -> dict:
         gone = db.execute(delete(M.AuthSession).where(M.AuthSession.expires <= now)).rowcount or 0
         stale = list(db.scalars(select(M.Company.id).where(M.Company.kind == "guest",
                                                           M.Company.last_seen < now - timedelta(hours=config.GUEST_IDLE_HOURS))))
+        if config.DESKTOP:
+            # The desktop app keeps a demo for as long as it can be opened. A demo whose sign-in is gone (the person
+            # chose Leave) can never be opened again, so it goes now rather than sitting on their disk.
+            live = select(M.AuthSession.company_id).where(M.AuthSession.expires > now)
+            stale += [c for c in db.scalars(select(M.Company.id).where(M.Company.kind == "guest", M.Company.id.not_in(live))) if c not in stale]
     for cid in stale:
         carrier.delete_company(db, cid)
     if stale or gone:

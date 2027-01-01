@@ -1,6 +1,6 @@
 "use client";
 import maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLive, type Sig, type Truck } from "@/lib/live";
 
 type Terminal = { code: string; name: string; lon: number; lat: number; kind: string };
@@ -89,6 +89,7 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
+  const [noMap, setNoMap] = useState(false);
   const anim = useRef<{ from: Map<number, [number, number]>; to: Truck[]; t0: number; raf: number }>({ from: new Map(), to: [], t0: 0, raf: 0 });
   const cur = useRef<Map<number, [number, number]>>(new Map());
   const props = useRef({ trucks, signals, route, overlays, realWeather, selected, onSelect, tickMs });
@@ -103,13 +104,21 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
 
   useEffect(() => {
     if (!el.current) return;
-    const m = new maplibregl.Map({
-      container: el.current,
-      style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#0a0b0d" } }] },
-      bounds: focus === "northeast" ? [[-78.6, 39.2], [-69.2, 44.9]] : [[-99.5, 28.2], [-67.5, 46.2]],
-      fitBoundsOptions: { padding: 24 },
-      attributionControl: false, dragRotate: false, pitchWithRotate: false, maxZoom: 11, minZoom: 2.5, renderWorldCopies: false,
-    });
+    let m: maplibregl.Map;
+    try {
+      m = new maplibregl.Map({
+        container: el.current,
+        style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#0a0b0d" } }] },
+        bounds: focus === "northeast" ? [[-78.6, 39.2], [-69.2, 44.9]] : [[-99.5, 28.2], [-67.5, 46.2]],
+        fitBoundsOptions: { padding: 24 },
+        attributionControl: false, dragRotate: false, pitchWithRotate: false, maxZoom: 11, minZoom: 2.5, renderWorldCopies: false,
+      });
+    } catch {
+      // The map is drawn by the graphics card (WebGL). Where that is switched off (some remote desktops, virtual
+      // machines and old drivers) say so in the map's place, and leave the rest of the screen working.
+      setNoMap(true);
+      return;
+    }
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Map data: Natural Earth" }), "bottom-right");
@@ -304,6 +313,7 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
   return (
     <div className="mapwrap" style={{ height }}>
       <div className="map" ref={el} />
+      {noMap && <div className="mapnote" role="note">The map cannot be drawn on this computer: its graphics acceleration (WebGL) is switched off or not available. Everything else works, and the lists on this screen show the same trucks and loads.</div>}
       {legend && (
         <div className="maplegend" aria-label="Map legend">
           <span><i style={{ background: COLORS.loaded }} />Loaded</span>

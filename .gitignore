@@ -16,3 +16,5 @@ out/
 tsconfig.tsbuildinfo
 next-env.d.ts
 .lab/
+desktop/build/
+desktop/dist/

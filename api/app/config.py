@@ -27,3 +27,8 @@ MAX_GUESTS = int(os.environ.get("TMS_MAX_GUESTS", "150"))  # try-the-demo compan
 GUEST_IDLE_HOURS = float(os.environ.get("TMS_GUEST_IDLE_HOURS", "24"))  # a guest demo nobody opened for this long is removed
 IDLE_PAUSE_SECONDS = float(os.environ.get("TMS_IDLE_PAUSE_SECONDS", "120"))  # a company's clock waits when nobody has it open
 BACKGROUND_CLOCK = os.environ.get("TMS_BACKGROUND_CLOCK", "1") == "1"  # tests turn it off and step the clock themselves
+SESSION_DAYS = float(os.environ.get("TMS_SESSION_DAYS", "30"))  # how long a sign-in lasts
+GUEST_DAYS = float(os.environ.get("TMS_GUEST_DAYS", "7"))  # how long the sign-in of a try-the-demo visitor lasts
+# One program for the whole TMS (the desktop app, see app/desktop.py and app/webapp.py)
+WEB_DIR = os.environ.get("TMS_WEB_DIR", "").strip()  # a folder of built screens for the API to serve itself; empty: it serves only the API
+DESKTOP = os.environ.get("TMS_DESKTOP", "0") == "1"  # running as the desktop app, on the person's own computer

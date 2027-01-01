@@ -1,14 +1,20 @@
 # GehirnTruckOp TMS
 
-**[Try it live](https://gehirn.cc/tms)**: choose **Try the demo without an account**. If nobody has used it for a while, it takes about a minute to start.
-
 A transportation management system for a trucking company that owns its trucks.
 It plans full-truckload and less-than-truckload freight, finds paying loads for the
 trip home, runs the fleet live on a map of the United States, reacts to traffic,
 weather and breakdowns as they happen, and bills the customer when the freight is delivered.
 
-It ships with a sample carrier, **GehirnTruckOp** of Boston, so everything runs on
-realistic made-up data with one command.
+## Three ways to use it
+
+| | How | Good to know |
+| --- | --- | --- |
+| **1. Online** | **[Open it in your browser](https://gehirn.cc/tms)** | Nothing to install. It runs on a free server, so if nobody has used it for a while it takes about a minute to wake up. |
+| **2. Desktop app** | **[Download the app](#download-the-desktop-app)** for Mac, Windows or Linux | Installs like any other app: no Docker, no Terminal. Works without internet and keeps your work on your own computer. |
+| **3. Run it yourself** | `docker compose up --build` | For developers, or to host it for your own company. See [Run it yourself](#run-it-yourself). |
+
+Whichever you pick, choose **Try the demo without an account** and you are inside a working carrier, **GehirnTruckOp** of
+Boston, with realistic made-up trucks, drivers and two weeks of freight.
 
 ![Control tower](docs/img/control-tower.png)
 
@@ -40,7 +46,31 @@ realistic made-up data with one command.
 
 ![A public tracking page](docs/img/customer-tracking.png)
 
-## Run it
+## Download the desktop app
+
+| Your computer | Download |
+| --- | --- |
+| **Mac** with Apple silicon (M1 or later) | [GehirnTruckOp-mac-arm64.dmg](https://github.com/carlchah/tms/releases/latest/download/GehirnTruckOp-mac-arm64.dmg) |
+| **Mac** with an Intel processor | [GehirnTruckOp-mac-x64.dmg](https://github.com/carlchah/tms/releases/latest/download/GehirnTruckOp-mac-x64.dmg) |
+| **Windows** 10 or 11 | [GehirnTruckOp-windows-setup.exe](https://github.com/carlchah/tms/releases/latest/download/GehirnTruckOp-windows-setup.exe) |
+| **Linux**, Ubuntu or Debian | [GehirnTruckOp-linux-amd64.deb](https://github.com/carlchah/tms/releases/latest/download/GehirnTruckOp-linux-amd64.deb) |
+| **Linux**, anything else | [GehirnTruckOp-linux-x86_64.AppImage](https://github.com/carlchah/tms/releases/latest/download/GehirnTruckOp-linux-x86_64.AppImage) |
+
+Open the download and install it like any other app. The app is free and not signed with a paid certificate, so the
+first time you open it your computer asks whether you trust it:
+
+- **Mac:** choose **Done** on the warning, then open **System Settings > Privacy & Security**, scroll to **Security** and choose **Open Anyway**.
+- **Windows:** on the blue "Windows protected your PC" box choose **More info**, then **Run anyway**.
+
+After that it opens normally. Your work is saved on your computer and is there when you open the app again. The app tells
+you when a newer version is out. The full guide, with where your data is kept and how to update or remove the app, is in
+[docs/desktop.md](docs/desktop.md).
+
+The installers are built from this repository by [a public workflow](.github/workflows/desktop.yml). It starts each one on
+a real Mac, Windows and Linux machine and runs a self-test (sign in, plan with both solvers, run a what-if, open a
+tracking page) before anything is published.
+
+## Run it yourself
 
 With Docker:
 
@@ -58,6 +88,11 @@ make setup      # once: Python environment, optimizer, web packages
 make api        # terminal 1: API on :8000, SQLite file database
 make web        # terminal 2: web app on :3000
 ```
+
+`make desktop` runs the desktop app's one-program version from source, and [desktop/README.md](desktop/README.md) explains
+how the app is put together.
+
+## Using it
 
 Press **Run** in the bar at the top. One real second is one simulated minute by default;
 speed it up to 1800x to watch a full day in under a minute. **Run settings**, at the right of
@@ -165,7 +200,7 @@ carrier's freight (the sample fortnight, or your own uploaded data) several time
   optimizer gains little, or a simple rule comes out ahead, the screen says so.
 
 Saved examples for each shock ship with the code, so the screen has results before the first run.
-A fresh comparison of the sample takes roughly four minutes per batch of runs; the screen shows an estimate for your carrier and server before it starts. A small hosted instance (under 600 MB of memory) shows the saved examples and declines new comparisons. [How it works and what it leaves out](docs/what-if.md).
+A fresh comparison of the sample takes roughly four minutes per batch of runs; the screen shows an estimate for your carrier and server before it starts. A small hosted instance (under 600 MB of memory) shows the saved examples and declines new comparisons; the desktop app runs them on your own computer. [How it works and what it leaves out](docs/what-if.md).
 
 ## Layout
 
@@ -175,6 +210,7 @@ api/         FastAPI service: data model, live engine, planning layer, billing, 
   scripts/   build_roadgraph.py rebuilds the highway graph from Natural Earth
 optimizer/   tms_optimizer: FTL, LTL, hours of service, objectives (no web or database code)
 web/         Next.js app (TypeScript, MapLibre)
+desktop/     the desktop app: the window, the packaged server and the installers
 docs/        plain-language notes on the models and the data
 ```
 
@@ -186,6 +222,7 @@ make test
 
 - `optimizer/tests`: known-answer cases for the truckload and LTL models and the hours-of-service rules.
 - `api/tests`: pricing, the upload format and its checks, the dispatcher workflows end to end, and a smoke test that also runs on PostgreSQL in CI.
+- `desktop`: every installer starts on its own system in CI and runs a built-in self-test before it is published. See [desktop/README.md](desktop/README.md).
 
 ## Settings
 

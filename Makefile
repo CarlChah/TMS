@@ -2,7 +2,7 @@
 PY ?= python3
 VENV ?= .venv
 
-.PHONY: setup api web test demo-reset docker roadgraph
+.PHONY: setup api web test demo-reset docker roadgraph desktop desktop-app
 
 setup:
 	$(PY) -m venv $(VENV)
@@ -29,3 +29,14 @@ docker:
 # Rebuild the bundled highway graph from Natural Earth (only needed if you change the map).
 roadgraph:
 	cd api && ../$(VENV)/bin/python scripts/build_roadgraph.py
+
+# The desktop app (see desktop/README.md). `make desktop` runs it from this folder in a browser;
+# `make desktop-app` builds the installer for the computer you are on, into desktop/dist.
+desktop:
+	cd web && npm run build:desktop
+	cd api && ../$(VENV)/bin/python -m app.desktop
+
+desktop-app:
+	cd web && npm run build:desktop
+	$(VENV)/bin/pip install -q pyinstaller
+	cd desktop && npm ci && PATH="$(CURDIR)/$(VENV)/bin:$$PATH" npm run build:backend && npx electron-builder --publish never

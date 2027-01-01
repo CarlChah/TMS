@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Loading } from "@/components/ui";
-import { api, fmtT, money, useApi } from "@/lib/api";
+import { LOCAL_LINK_NOTE, api, fmtT, money, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 import { copyText } from "@/lib/portal";
 
@@ -42,7 +42,7 @@ export default function Customers() {
       {made && (
         <div className="note good" style={{ marginBottom: 12 }}>
           Portal link for <b>{made.customer}</b>, good for 90 days. It is shown only now, so send it to the customer: <span className="mono" style={{ wordBreak: "break-all" }}>{made.url}</span>{" "}
-          <button className="btn sm" onClick={() => copyText(made.url)}>Copy</button>
+          <button className="btn sm" onClick={() => copyText(made.url)}>Copy</button>{LOCAL_LINK_NOTE}
         </div>
       )}
       <div className="grid split">

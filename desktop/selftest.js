@@ -1,0 +1,129 @@
+"use strict";
+// Checks a built app the way a person would use it, then quits. The build runs this on every system before an
+// installer is published:   TMS_DESKTOP_SELFTEST=<folder for the results> <the app>
+// It writes result.json and two screenshots into that folder, and the app's exit code says whether it passed.
+//
+// What it proves on each system: the packaged server starts, the screens load from it, a demo carrier opens,
+// the two solvers work (HiGHS for truckloads, OR-Tools for city routes), a what-if run completes in a worker
+// process of its own, and a page with a changing address (a tracking link) opens.
+const { app } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+exports.run = async function run({ win, origin, dir, logFile, stop }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const out = { ok: false, version: app.getVersion(), platform: process.platform, arch: process.arch, electron: process.versions.electron, steps: [] };
+  const js = (code) => win.webContents.executeJavaScript(code, true);
+  const until = async (what, code, seconds = 60) => {
+    const end = Date.now() + seconds * 1000;
+    for (;;) {
+      const v = await js(code).catch(() => null);
+      if (v) return v;
+      if (Date.now() > end) throw new Error(`Timed out waiting for: ${what}`);
+      await sleep(400);
+    }
+  };
+  // Calls the API from inside the page, as the page itself would: same address, the page's own sign-in.
+  const call = (method, url, body) => js(`(async () => {
+    const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, cache: "no-store",
+      headers: { Authorization: "Bearer " + (localStorage.getItem("tms_token") || ""), "Content-Type": "application/json" },
+      body: ${body === undefined ? "undefined" : JSON.stringify(JSON.stringify(body))} });
+    let data = null; try { data = await r.json(); } catch {}
+    return { status: r.status, data };
+  })()`);
+  const shot = async (name) => {
+    try {
+      fs.writeFileSync(path.join(dir, name), (await win.webContents.capturePage()).toPNG());
+    } catch {}
+  };
+  const step = async (name, fn) => {
+    const t = Date.now();
+    try {
+      const detail = await fn();
+      out.steps.push({ name, ok: true, seconds: +((Date.now() - t) / 1000).toFixed(1), detail: detail === undefined ? null : detail });
+    } catch (e) {
+      out.steps.push({ name, ok: false, seconds: +((Date.now() - t) / 1000).toFixed(1), error: String(e && e.message ? e.message : e).slice(0, 600) });
+      throw e;
+    }
+  };
+
+  try {
+    await step("the sign-in screen is shown", async () => {
+      await until("the demo button", `!!Array.from(document.querySelectorAll("button")).find((b) => /Try the demo/.test(b.textContent))`);
+      await until("the desktop wording", `document.body.innerText.includes("This is the desktop app")`, 10);
+      await sleep(600);
+      await shot("1-sign-in.png");
+      return js("location.pathname");
+    });
+    await step("a demo carrier opens", async () => {
+      await js(`Array.from(document.querySelectorAll("button")).find((b) => /Try the demo/.test(b.textContent)).click()`);
+      await until("the carrier's screens", `!!localStorage.getItem("tms_token") && !!document.querySelector("header .acct")`, 120);
+      const meta = await call("GET", "/api/meta");
+      if (meta.status !== 200) throw new Error(`/api/meta answered ${meta.status}`);
+      return { company: meta.data.company, terminals: meta.data.terminals.length };
+    });
+    await step("the live clock moves", async () => {
+      const a = (await call("GET", "/api/sim")).data.now;
+      await until("a live connection", `!document.body.innerText.includes("Cannot reach the TMS server")`, 20);
+      let b = a;
+      for (let i = 0; i < 40 && b === a; i++) {
+        await sleep(500);
+        b = (await call("GET", "/api/sim")).data.now;
+      }
+      if (b === a) throw new Error(`the clock stayed at ${a}`);
+      return { from: a, to: b };
+    });
+    await step("a truckload plan solves (HiGHS)", async () => {
+      const r = await call("POST", "/api/planning/ftl/run", {});
+      if (r.status !== 200 || !/optimal|feasible/.test(String(r.data.solve_status))) throw new Error(`answered ${r.status}: ${JSON.stringify(r.data).slice(0, 300)}`);
+      return { solver: r.data.solver && r.data.solver.name, status: r.data.solve_status, columns: r.data.solver && r.data.solver.columns };
+    });
+    await step("city routes solve (OR-Tools)", async () => {
+      const s = await call("POST", "/api/sim/step", { minutes: 200 }); // past the 06:00 wave of the first morning
+      if (s.status !== 200) throw new Error(`step answered ${s.status}`);
+      const r = await call("GET", "/api/planning/ltl");
+      const plans = (r.data && r.data.pnd_plans) || [];
+      const solved = plans.filter((p) => p.solver && /OR-Tools/.test(p.solver.name) && /optimal|feasible/.test(String(p.solve_status)));
+      if (!solved.length) throw new Error(`no city route plan from OR-Tools: ${JSON.stringify(plans.map((p) => [p.solver && p.solver.name, p.solve_status])).slice(0, 300)}`);
+      return { plans: solved.length, now: s.data.now };
+    });
+    await shot("2-live-map.png");
+    await step("a what-if run completes in its own process", async () => {
+      const made = await call("POST", "/api/lab/runs", { days: 2, policies: ["optimizer"], shock: { type: "fuel" } });
+      if (made.status !== 200) throw new Error(`answered ${made.status}: ${JSON.stringify(made.data).slice(0, 300)}`);
+      const end = Date.now() + 15 * 60 * 1000;
+      for (;;) {
+        await sleep(3000);
+        const r = (await call("GET", "/api/lab/runs/" + made.data.id)).data || {};
+        if (r.status === "done") return { minutes_estimated: made.data.estimate_minutes };
+        if (r.status === "failed" || r.status === "cancelled") throw new Error(`the run ${r.status}: ${r.error}`);
+        if (Date.now() > end) throw new Error(`still ${r.status} at ${r.progress} after 15 minutes`);
+      }
+    });
+    await step("a tracking link opens", async () => {
+      const orders = await call("GET", "/api/orders?limit=1");
+      const order = (orders.data.orders || orders.data)[0];
+      const link = await call("POST", "/api/portal-admin/track-links", { order_id: order.id });
+      if (link.status !== 200) throw new Error(`answered ${link.status}`);
+      await win.loadURL(origin + link.data.path);
+      await until("the shipment's page", `(document.querySelector("h1") || {}).textContent && document.querySelector("h1").textContent.includes(${JSON.stringify(order.number)})`, 40);
+      await sleep(800);
+      await shot("3-tracking-page.png");
+      return link.data.path.replace(/[^/]+$/, "<code>");
+    });
+    out.ok = true;
+  } catch {
+    // what the window showed when it went wrong, for whoever reads the build's results
+    await shot("failed.png");
+    out.failed_at = await js(`({ address: location.href, text: document.body.innerText.slice(0, 500) })`).catch(() => null);
+  }
+
+  try {
+    out.log_tail = fs.readFileSync(logFile, "utf8").trim().split("\n").slice(-15);
+  } catch {}
+  fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(out, null, 2));
+  await stop(); // the server first, so nothing is left running, then leave with the verdict as the exit code
+  app.exit(out.ok ? 0 : 1);
+};

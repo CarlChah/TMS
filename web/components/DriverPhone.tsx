@@ -1,7 +1,7 @@
 "use client";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
-import { api, apiBase, authHeaders, fmtT, useApi } from "@/lib/api";
+import { DESKTOP, api, apiBase, authHeaders, fmtT, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 import { Drawer, Loading } from "./ui";
 
@@ -97,7 +97,9 @@ export function DriverPhone({ id, onClose }: { id: number; onClose: () => void }
                   </div>
                 </div>
                 <input type="text" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Sign-in link" style={{ width: "100%", marginTop: 10, fontSize: 12 }} className="mono" />
-                {local && <div className="note warn" style={{ marginTop: 10 }}>This address is <span className="mono">localhost</span>, which only this computer can open. For a phone, open the TMS through this computer&apos;s network address, or use the online version, then issue the PIN from there.</div>}
+                {local && <div className="note warn" style={{ marginTop: 10 }}>{DESKTOP
+                  ? <>This is the desktop app, which only this computer can open, so a phone cannot use this link. Use <b>Preview their screen</b> to see the driver&apos;s page here, or run the online version for real phones.</>
+                  : <>This address is <span className="mono">localhost</span>, which only this computer can open. For a phone, open the TMS through this computer&apos;s network address, or use the online version, then issue the PIN from there.</>}</div>}
               </div>
             ) : (
               <div className="small">

@@ -3,7 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Brand, CreateForm, SignInForm } from "@/components/AuthForms";
 import { Tabs } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, DESKTOP } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
 
 function SignIn() {
@@ -39,8 +39,13 @@ function SignIn() {
         <h1>Plan, dispatch and watch a trucking fleet, live.</h1>
         <p>A transportation management system for a carrier that owns its trucks: full truckload and LTL planning, backhaul optimization you can steer by cost, emissions or service, and a live map that reacts to traffic, weather and breakdowns.</p>
         <ul>
-          <li>Each company has its own private carrier. Nobody else can see it.</li>
-          <li>Your work is saved to your account: sign in from any device and pick up where you left off.</li>
+          {DESKTOP ? <>
+            <li>This is the desktop app. It runs on this computer and needs no internet connection.</li>
+            <li>Your work is saved on this computer and is there when you open the app again.</li>
+          </> : <>
+            <li>Each company has its own private carrier. Nobody else can see it.</li>
+            <li>Your work is saved to your account: sign in from any device and pick up where you left off.</li>
+          </>}
           <li>Start from the sample carrier, based in Boston, then bring your own data.</li>
         </ul>
       </section>
@@ -53,7 +58,9 @@ function SignIn() {
         {!guest && <>
           <div className="or">or</div>
           <button className="pill" onClick={tryDemo} disabled={busy}>{busy ? "Loading the sample carrier" : "Try the demo without an account"}</button>
-          <p className="muted small" style={{ margin: 0 }}>The demo is private to your browser and is removed after a day without use. You can turn it into an account at any time.</p>
+          <p className="muted small" style={{ margin: 0 }}>{DESKTOP
+            ? "The demo is kept on this computer. You can turn it into an account at any time."
+            : "The demo is private to your browser and is removed after a day without use. You can turn it into an account at any time."}</p>
         </>}
         {error && <div className="note bad" role="alert">{error}</div>}
       </section>

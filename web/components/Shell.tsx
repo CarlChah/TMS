@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, fmtT, useApi } from "@/lib/api";
+import { DESKTOP, api, fmtT, useApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useLive } from "@/lib/live";
 import { useDetail } from "./details";
@@ -22,6 +22,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { me, signOut } = useAuth();
   const { sim, connected, control, setSetting, openAlerts, refresh, toast, meta } = useLive();
+  // In the desktop app a guest demo stays on the computer for good, and leaving is the one thing that removes it, so ask first.
+  const leave = () => {
+    if (DESKTOP && me?.company.guest && !window.confirm("Leave the demo? It is removed from this computer. To keep it, cancel and choose Save to an account first.")) return;
+    signOut();
+  };
   const realOn = !!sim?.settings?.real_weather;
   const { data: wx } = useApi<any>(realOn ? "/api/weather?outlines=false" : null, 15000);
   // what the switch is doing right now, so nobody has to guess whether it worked
@@ -84,17 +89,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </svg>
           <span>GehirnTruckOp <small>TMS</small></span>
         </Link>
-        <TopNav guest={!!me?.company.guest} alerts={openAlerts} onSearch={() => setSearching(true)} onSignOut={() => signOut()} />
+        <TopNav guest={!!me?.company.guest} alerts={openAlerts} onSearch={() => setSearching(true)} onSignOut={leave} />
         <span className="grow" />
         <div className="acct">
           <span className="who" title={me?.user.email || "Guest demo"}>
             <b>{me?.company.guest ? "Guest demo" : me?.company.name}</b>
-            <small>{me?.company.guest ? "not saved to an account" : me?.user.name}{meta?.company ? ` · ${meta.company}` : ""}</small>
+            <small>{me?.company.guest ? (DESKTOP ? "kept on this computer" : "not saved to an account") : me?.user.name}{meta?.company ? ` · ${meta.company}` : ""}</small>
           </span>
           {me?.company.guest
             ? <Link href="/signin?mode=create" className="pill sm cta" title="Create an account and keep everything in this demo">Save to an account</Link>
             : <Link href="/team" className="pill sm" aria-current={path === "/team" ? "page" : undefined}>Team</Link>}
-          <button className="pill sm signout" onClick={() => signOut()}>{me?.company.guest ? "Leave" : "Sign out"}</button>
+          <button className="pill sm signout" onClick={leave}>{me?.company.guest ? "Leave" : "Sign out"}</button>
         </div>
       </header>
       <div className="simbar" role="region" aria-label="Simulation clock">

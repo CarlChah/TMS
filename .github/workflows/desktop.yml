@@ -1,0 +1,211 @@
+# Builds the desktop app for Mac, Windows and Linux, checks each one by running it, and on `main` publishes
+# the installers as a GitHub release. The download links in the README point at the latest release, so a merge
+# that changes the TMS puts a fresh download online by itself, about fifteen minutes later.
+#
+# Nothing here costs money or needs a secret: the installers are not signed with a paid certificate (see
+# docs/desktop.md for what people see because of that, and what signing would take).
+name: Desktop app
+on:
+  push:
+    branches: [main]
+    paths: ["api/**", "optimizer/**", "web/**", "desktop/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "api/app/desktop.py", "api/app/webapp.py", "api/requirements.txt", "web/next.config.mjs", "web/package.json"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the installers as a release (otherwise they are only kept with this run)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        # The first two numbers come from desktop/package.json; the third counts builds, so every release is newer
+        # than the one before and the app can tell people when there is one.
+        run: |
+          base=$(node -p "require('./desktop/package.json').version.split('.').slice(0, 2).join('.')")
+          echo "version=$base.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then publish=true
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "true" ]; then publish=true
+          else publish=false; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: mac-arm64, name: "Mac, Apple silicon", os: macos-latest, app: "desktop/dist/mac-arm64/GehirnTruckOp.app" }
+          - { id: mac-x64, name: "Mac, Intel", os: macos-15-intel, app: "desktop/dist/mac/GehirnTruckOp.app" }
+          - { id: windows, name: "Windows", os: windows-latest }
+          - { id: linux, name: "Linux", os: ubuntu-latest }
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep line endings as they are in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - name: The screens, as plain files
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:desktop
+
+      - name: The server, packaged so it needs no Python
+        run: |
+          python -m pip install -r api/requirements.txt ./optimizer pyinstaller
+          cd desktop
+          python -m PyInstaller backend/tms-backend.spec --noconfirm --distpath build/backend-dist --workpath build/backend-work
+
+      - name: The app and its installer
+        working-directory: desktop
+        run: |
+          npm ci
+          npx electron-builder --publish never -c.extraMetadata.version="$VERSION"
+          ls -la dist
+
+      # ---- every build is run before it is kept
+      - name: Run the app's self-test (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p selftest
+          TMS_DESKTOP_SELFTEST="$PWD/selftest" TMS_DESKTOP_USER_DATA="$RUNNER_TEMP/profile" "${{ matrix.app }}/Contents/MacOS/GehirnTruckOp"
+      - name: Check how macOS will treat a downloaded copy
+        if: runner.os == 'macOS'
+        run: |
+          APP="${{ matrix.app }}"
+          # The signature must be whole. A broken one is what macOS reports as "damaged", with no way to open the app.
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|Format" || true
+          # The installer opens and holds the app.
+          hdiutil attach desktop/dist/GehirnTruckOp-${{ matrix.id }}.dmg -nobrowse -mountpoint "$RUNNER_TEMP/dmg"
+          test -d "$RUNNER_TEMP/dmg/GehirnTruckOp.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/dmg/GehirnTruckOp.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          # Without a paid Apple certificate Gatekeeper says "rejected": the person opens it once through
+          # System Settings > Privacy & Security > Open Anyway. Printed for the record, never a failure.
+          xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Safari;" "$APP"
+          spctl --assess --type execute --verbose=4 "$APP" || true
+
+      - name: Install it and run the app's self-test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "desktop\dist\GehirnTruckOp-windows-setup.exe" -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "GehirnTruckOp.exe" | Select-Object -First 1
+          if (-not $exe) { throw "The installer did not put GehirnTruckOp.exe under $env:LOCALAPPDATA\Programs" }
+          Write-Host "Installed at $($exe.FullName)"
+          New-Item -ItemType Directory -Force selftest | Out-Null
+          $env:TMS_DESKTOP_SELFTEST = "$PWD\selftest"
+          $env:TMS_DESKTOP_USER_DATA = "$env:RUNNER_TEMP\profile"
+          $run = Start-Process -FilePath $exe.FullName -PassThru -Wait
+          if ($run.ExitCode -ne 0) { throw "The self-test failed (exit code $($run.ExitCode))" }
+
+      - name: Install it and run the app's self-test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y ./desktop/dist/GehirnTruckOp-linux-amd64.deb
+          mkdir -p selftest
+          TMS_DESKTOP_SELFTEST="$PWD/selftest" TMS_DESKTOP_USER_DATA="$RUNNER_TEMP/profile" xvfb-run -a --server-args="-screen 0 1600x1000x24" /opt/GehirnTruckOp/gehirntruckop
+      - name: Drive the app across several starts (Linux)
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: TMS_E2E_SHOTS="$GITHUB_WORKSPACE/selftest" xvfb-run -a --server-args="-screen 0 1600x1000x24" node test/app.e2e.js
+
+      - name: What the self-test found
+        if: always()
+        run: |
+          if [ -f selftest/result.json ]; then
+            node -e "
+              const r = require('./selftest/result.json');
+              console.log((r.ok ? 'PASSED' : 'FAILED') + '  GehirnTruckOp ' + r.version + ' on ' + r.platform + ' ' + r.arch);
+              for (const s of r.steps) console.log((s.ok ? '  ok    ' : '  FAIL  ') + s.name + ' (' + s.seconds + ' s)' + (s.error ? ': ' + s.error : ''));
+              if (!r.ok) { console.log(JSON.stringify(r.failed_at || {}, null, 2)); console.log((r.log_tail || []).join('\n')); }
+            "
+          else
+            echo "No self-test result was written."
+          fi
+
+      - name: Keep the self-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-${{ matrix.id }}
+          path: selftest
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.id }}
+          path: |
+            desktop/dist/GehirnTruckOp-*.dmg
+            desktop/dist/GehirnTruckOp-*.exe
+            desktop/dist/GehirnTruckOp-*.AppImage
+            desktop/dist/GehirnTruckOp-*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Publish the downloads
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: installers
+      - name: Publish
+        run: |
+          cd installers
+          sha256sum GehirnTruckOp-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          sed "s/{{VERSION}}/$VERSION/g" ../desktop/RELEASE_NOTES.md > ../notes.md
+          gh release create "v$VERSION" GehirnTruckOp-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "GehirnTruckOp $VERSION" --notes-file ../notes.md --latest

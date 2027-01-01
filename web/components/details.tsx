@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { STAGE_LABEL, api, fmtRange, fmtT, hrs, money, num, useApi } from "@/lib/api";
+import { LOCAL_LINK_NOTE, STAGE_LABEL, api, fmtRange, fmtT, hrs, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 import { copyText } from "@/lib/portal";
 import { DocThumbs } from "./DriverPhone";
@@ -180,7 +180,7 @@ export function OrderDrawer({ id, onClose, onTrip }: { id: number; onClose: () =
           try {
             const r = await api<any>("/api/portal-admin/track-links", { body: { order_id: id } });
             await copyText(window.location.origin + r.path);
-            toast("Tracking link copied.");
+            toast("Tracking link copied." + LOCAL_LINK_NOTE);
           } catch (e: any) { toast(e.message, true); }
         }}>Copy tracking link</button>
       </div>
