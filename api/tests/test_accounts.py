@@ -329,7 +329,7 @@ def test_owner_invites_a_dispatcher_who_shares_the_company(anon):
     owner, _ = signup(anon, "ada@example.com")
     inv = owner.post("/api/team/invites", json={"role": "dispatcher", "label": "Night desk"}).json()
     nb = browser(anon)
-    assert nb.get(f"/api/auth/invite/{inv['code']}").json() == {"company": "Acme Trucking", "role": "dispatcher", "label": "Night desk"}
+    assert nb.get(f"/api/auth/invite/{inv['code']}").json() == {"company": "Acme Trucking", "role": "dispatcher", "desk": "dispatch", "label": "Night desk"}
     d, me = signup(nb, "dan@example.com", invite=inv["code"], company="ignored")
     assert me["user"]["role"] == "dispatcher" and me["company"]["name"] == "Acme Trucking"
     step(owner, 600)

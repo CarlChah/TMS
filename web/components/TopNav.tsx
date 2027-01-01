@@ -42,7 +42,7 @@ function Items({ group, path, alerts, onPick }: { group: NavGroup; path: string;
     <>
       {group.items.map((i) => (
         <Link key={i.href} href={i.href} className="menuitem" aria-current={path === i.href ? "page" : undefined} onClick={onPick}>
-          <b>{i.label}{i.href === "/" && alerts > 0 && <span className="chip warn">{alerts} {alerts === 1 ? "alert" : "alerts"}</span>}</b>
+          <b>{i.label}{i.href === "/tower" && alerts > 0 && <span className="chip warn">{alerts} {alerts === 1 ? "alert" : "alerts"}</span>}</b>
           <small>{i.hint}</small>
         </Link>
       ))}

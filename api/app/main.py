@@ -96,6 +96,10 @@ from . import eta as eta_mod  # noqa: E402
 
 app.include_router(eta_mod.router)
 
+from . import home as home_mod  # noqa: E402
+
+app.include_router(home_mod.router)
+
 
 @app.exception_handler(ValueError)
 @app.exception_handler(TypeError)
@@ -324,8 +328,10 @@ async def ws(sock: WebSocket):
 # ----------------------------------------------------------------------------- orders
 @app.get("/api/orders")
 def list_orders(db: Session = Depends(get_db), status: str | None = None, mode: str | None = None, q: str | None = None, customer_id: int | None = None,
-                limit: int = Query(100, le=1000), offset: int = 0, sort: str = "pickup", source: str | None = None):
+                limit: int = Query(100, le=1000), offset: int = 0, sort: str = "pickup", source: str | None = None, due: str | None = None):
     qy = select(M.Order).where(M.Order.status != "forecast")
+    if due == "today":  # promised by the end of today and not delivered yet, the rule the customer service home counts by
+        qy = qy.where(*home_mod.due_today(S.now(db)))
     if source:
         qy = qy.where(M.Order.source == source)
     if status:

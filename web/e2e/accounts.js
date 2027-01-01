@@ -34,7 +34,7 @@ const SHOTS = process.env.SHOTS || require('os').tmpdir();
   let clockAsGuest = '';
   await step('save the guest demo to an account', async () => {
     await a.getByRole('button', { name: 'Pause' }).click();
-    await a.getByRole('button', { name: 'Run' }).waitFor();
+    await a.getByRole('button', { name: 'Run', exact: true }).waitFor();
     await a.getByRole('button', { name: '+6 h' }).click();
     await a.waitForFunction(() => /1\d:\d\d/.test(document.querySelector('.clock')?.textContent || ''), null, { timeout: 30000 });
     clockAsGuest = (await a.locator('.clock').textContent()).trim();

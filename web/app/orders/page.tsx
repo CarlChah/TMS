@@ -89,14 +89,18 @@ function NewOrder({ onClose, onMade }: { onClose: () => void; onMade: (id: numbe
 }
 
 function Orders() {
-  // A link such as /orders?status=booked&mode=FTL (from the control tower) opens with that filter on.
+  // A link such as /orders?status=booked&mode=FTL (from a home screen) opens with that filter on.
+  // Two filters only come from such a link, and show as a chip that clears them: source=spot and due=today.
   const sp = useSearchParams();
   const wantStatus = sp.get("status") || "", wantMode = sp.get("mode") || "";
+  const wantSource = sp.get("source") === "spot" ? "spot" : "", wantDue = sp.get("due") === "today" ? "today" : "";
   const [status, setStatus] = useState(wantStatus);
   const [mode, setMode] = useState(wantMode);
-  useEffect(() => { setStatus(wantStatus); setMode(wantMode); }, [wantStatus, wantMode]);
+  const [source, setSource] = useState(wantSource);
+  const [due, setDue] = useState(wantDue);
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState("pickup");
+  const [sort, setSort] = useState(wantDue ? "delivery" : "pickup");
+  useEffect(() => { setStatus(wantStatus); setMode(wantMode); setSource(wantSource); setDue(wantDue); if (wantDue) setSort("delivery"); }, [wantStatus, wantMode, wantSource, wantDue]);
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const detail = useDetail();
@@ -104,8 +108,10 @@ function Orders() {
   if (status) qs.set("status", status);
   if (mode) qs.set("mode", mode);
   if (q) qs.set("q", q);
+  if (source) qs.set("source", source);
+  if (due) qs.set("due", due);
   const { data, error, reload } = useApi<any>(`/api/orders?${qs}`, 5000);
-  useEffect(() => setPage(0), [status, mode, q, sort]);
+  useEffect(() => setPage(0), [status, mode, q, sort, source, due]);
   return (
     <div className="page">
       <div className="pagehead">
@@ -122,6 +128,13 @@ function Orders() {
         <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ maxWidth: 200 }} aria-label="Sort"><option value="pickup">Soonest pickup</option><option value="newest">Newest booking</option><option value="revenue">Highest revenue</option><option value="delivery">Soonest delivery</option></select>
         <span className="grow" /><span className="small muted">{data ? `${num(data.total)} orders` : ""}</span>
       </div>
+      {(source || due) && (
+        <div className="row wrap" style={{ marginBottom: 12 }}>
+          <span className="small muted">Also showing only</span>
+          {source && <button className="pill sm on" onClick={() => setSource("")} title="Show contract orders too">spot offers from the load board ×</button>}
+          {due && <button className="pill sm on" onClick={() => setDue("")} title="Show every order">promised by the end of today, not delivered yet ×</button>}
+        </div>
+      )}
       <div className="panel scroll" style={{ maxHeight: "calc(100vh - 330px)" }}>
         {!data ? <Loading error={error} /> : data.orders.length === 0 ? <div className="empty">No orders match.</div> : (
           <table>

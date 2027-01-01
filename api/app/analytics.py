@@ -24,6 +24,14 @@ def _terms(db):
     return {t.id: t for t in db.scalars(select(M.Terminal))}
 
 
+def lane_key(o: M.Order, terms: dict) -> str:
+    """The lane an order ran on, as the money reports name it: terminal to terminal for LTL, state to state for truckload."""
+    if o.mode == "LTL":
+        a, b = terms.get(o.origin_terminal_id), terms.get(o.dest_terminal_id)
+        return f"LTL {a.code if a else '?'} to {b.code if b else '?'}"
+    return f"FTL {o.origin.state} to {o.dest.state}"
+
+
 def overview(db: Session) -> dict:
     st = S.sim(db)
     now = st.now
@@ -187,10 +195,7 @@ def finance(db: Session) -> dict:
                         "co2_g_per_ton_mile": round(1000.0 * v["co2"] / v["tonmi"], 1) if v["tonmi"] else 0.0} for k, v in g.items()), key=lambda r: -r["revenue"])
 
     def lane(o):
-        if o.mode == "LTL":
-            a, b = terms.get(o.origin_terminal_id), terms.get(o.dest_terminal_id)
-            return f"LTL {a.code if a else '?'} to {b.code if b else '?'}"
-        return f"FTL {o.origin.state} to {o.dest.state}"
+        return lane_key(o, terms)
 
     # what an out-and-back plan would have driven empty: every loaded mile matched by an empty one home
     ftl = [t for t in trips if t.kind in ("ftl", "reposition")]

@@ -74,6 +74,27 @@ a count of everything waiting on a person (alerts, loads with no truck, spot off
 service, driver messages, charges to approve, claims), each linking to where it is handled.
 To add a screen to the menu, add one line to `web/lib/nav.ts`.
 
+### A home screen for each desk
+
+Office staff open on the work of their own desk: **Manager**, **Dispatch**, **Planning**,
+**Customer service**, **Billing** or **Fleet**. Each home has the same four parts: what needs
+attention, the numbers that desk watches, the lists it works from, and the screens it uses most.
+The dispatch desk opens on the control tower itself, and the manager gets the live map beside the
+figures. A desk only picks the home screen. It does not limit what anyone can reach; access still
+comes from the role (owner, dispatcher, driver, customer).
+
+- Switch in one click with the **Home screen** button at the top of any home, or under
+  **Setup > Home screen**. The choice is saved to the account. A demo visitor can flip through all six.
+- The account owner sets a person's desk on the **Team** page, when inviting them or later.
+- A new account or demo starts on the manager home; an invited dispatcher with no desk set starts on dispatch.
+- Work gets done from the lists: billing marks an invoice paid, sends one or approves an extra charge
+  from its row, and a row opens the order behind it.
+- Every count is worked out by the same rule as the screen it opens, so "2 promised by tonight" opens
+  Orders on exactly those two. Figures with nothing behind them yet read "n/a" instead of a perfect score.
+- On a phone, a wide list turns into cards so its buttons stay in reach.
+
+The content of each home is built in `api/app/home.py`; `web/e2e/home.js` walks all six in a browser.
+
 ## The sample carrier
 
 - Hub in Boston. LTL terminals in Portland ME, Hartford, Albany, Newark and Harrisburg.

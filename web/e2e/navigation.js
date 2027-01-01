@@ -14,13 +14,13 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(base + '/signin');
   await p.getByRole('button', { name: 'Try the demo without an account' }).click();
-  await p.getByRole('heading', { name: 'Control tower' }).waitFor();
+  await p.getByRole('heading', { name: 'Manager home' }).waitFor(); // a new demo opens on the manager's home screen
   await p.getByRole('button', { name: '+6 h' }).click();
   await p.waitForTimeout(4000);
 
   await step('every screen opens from its dropdown', async () => {
-    const menus = { Operations: ['Dispatch board', 'Orders', 'LTL network', 'Control tower'], Planning: ['Planning', 'What-if lab'], 'Fleet and customers': ['Fleet and drivers', 'Customers'],
-      'Billing and reports': ['Paperwork', 'Finance and emissions', 'Service'], Setup: ['Your data', 'How it works'] };
+    const menus = { Operations: ['Dispatch board', 'Orders', 'LTL network', 'Control tower', 'Home'], Planning: ['Planning', 'What-if lab'], 'Fleet and customers': ['Fleet and drivers', 'Customers'],
+      'Billing and reports': ['Paperwork', 'Finance and emissions', 'Service'], Setup: ['Your data', 'Home screen', 'How it works'] };
     for (const [menu, items] of Object.entries(menus)) for (const item of items) {
       await p.locator('.menubar').getByRole('button', { name: menu }).click();
       const link = p.locator('.menupanel').getByRole('link', { name: item });
@@ -38,7 +38,7 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
     await p.waitForURL('**/whatif');
   });
   await step('screenshots of the menu', async () => {
-    await p.goto(base + '/'); await p.getByRole('heading', { name: 'Needs attention' }).waitFor(); await p.waitForTimeout(2500);
+    await p.goto(base + '/tower'); await p.getByRole('heading', { name: 'Needs attention' }).waitFor(); await p.waitForTimeout(2500);
     await p.locator('.menubar').getByRole('button', { name: 'Operations' }).click();
     await p.screenshot({ path: out + '/menu-open.png' });
     await p.keyboard.press('Escape');
@@ -68,14 +68,15 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
     await p.waitForURL('**/fleet');
   });
   await step('the attention list links to the right screens', async () => {
-    await p.goto(base + '/'); await p.getByRole('heading', { name: 'Needs attention' }).waitFor();
+    await p.goto(base + '/tower'); await p.getByRole('heading', { name: 'Needs attention' }).waitFor();
     await p.getByRole('link', { name: /Driver messages unread/ }).click();
     await p.waitForURL('**/fleet?tab=drivers');
     await p.getByRole('tab', { name: /Drivers/, selected: true }).waitFor();
     await p.goBack();
     await p.getByRole('link', { name: /Spot offers open/ }).click();
-    await p.waitForURL('**/orders?status=booked&mode=FTL');
+    await p.waitForURL('**/orders?status=booked&source=spot');
     await p.locator('button.pill.on', { hasText: 'Booked' }).waitFor();
+    await p.getByRole('button', { name: /spot offers from the load board/ }).waitFor();
   });
   await step('no old company name on staff, sign-in or learn screens', async () => {
     for (const u of ['/', '/learn', '/data', '/signin']) { await p.goto(base + u); await p.waitForTimeout(1200); if (/harborline/i.test(await p.locator('body').innerText())) throw new Error('old name on ' + u); }
@@ -83,13 +84,13 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
 
   for (const [name, width, height] of [['tablet', 900, 1100], ['phone', 390, 800]]) await step(name + ': one Menu button reaches every screen, nothing scrolls sideways', async () => {
     await p.setViewportSize({ width, height });
-    await p.goto(base + '/'); await p.getByRole('heading', { name: 'Needs attention' }).waitFor(); await p.waitForTimeout(1500);
+    await p.goto(base + '/tower'); await p.getByRole('heading', { name: 'Needs attention' }).waitFor(); await p.waitForTimeout(1500);
     const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 1) throw new Error('page is ' + wide + 'px wider than the screen');
     await p.getByRole('button', { name: /^Menu/ }).click();
     await p.locator('.menusheet').waitFor();
     await p.screenshot({ path: `${out}/${name}-menu.png` });
-    if (await p.locator('.menusheet a.menuitem').count() !== 13) throw new Error('expected 13 screens in the menu');
+    if (await p.locator('.menusheet a.menuitem').count() !== 15) throw new Error('expected 15 screens in the menu');
     await p.locator('.menusheet a.menuitem[href="/orders"]').click();
     await p.waitForURL('**/orders'); await p.locator('.menusheet').waitFor({ state: 'detached' });
     await p.screenshot({ path: `${out}/${name}-top.png` });

@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { BarList, Columns, Legend, LineChart, StackBar } from "@/components/charts";
 import { useDetail } from "@/components/details";
 import { Loading, Tabs, Term, Tile } from "@/components/ui";
@@ -16,12 +17,17 @@ function MarginTable({ rows, name }: { rows: any[]; name: string }) {
   );
 }
 
-export default function Finance() {
+const TABS = ["overview", "margin", "invoices", "pay"];
+
+function Finance() {
   const { data, error } = useApi<any>("/api/analytics/finance", 8000);
   const daily = useApi<any[]>("/api/analytics/daily", 8000);
   const inv = useApi<any[]>("/api/invoices?limit=300", 8000);
   const pay = useApi<any[]>("/api/settlements?limit=300", 8000);
-  const [tab, setTab] = useState("overview");
+  // A link such as /finance?tab=invoices (from a home screen) opens on that tab.
+  const want = useSearchParams().get("tab") || "";
+  const [tab, setTab] = useState(TABS.includes(want) ? want : "overview");
+  useEffect(() => { if (TABS.includes(want)) setTab(want); }, [want]);
   const [open, setOpen] = useState<number | null>(null);
   const { toast } = useLive();
   const detail = useDetail();
@@ -114,4 +120,8 @@ export default function Finance() {
       {detail.node}
     </div>
   );
+}
+
+export default function Page() {
+  return <Suspense fallback={<div className="gatewait">Loading</div>}><Finance /></Suspense>;
 }
