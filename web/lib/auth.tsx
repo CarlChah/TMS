@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { api, areaOf, getToken, setToken } from "./api";
 
 export type Me = {
-  user: { id: number; name: string; email: string | null; role: "owner" | "dispatcher" | "driver" | "customer"; driver_id: number | null; customer_id: number | null; staff: boolean };
+  user: { id: number; name: string; email: string | null; role: "owner" | "dispatcher" | "driver" | "customer"; driver_id: number | null; customer_id: number | null; staff: boolean; desk?: string | null };
   company: { name: string; carrier: string; public_id: string; guest: boolean; source: string };
 };
 type Auth = {

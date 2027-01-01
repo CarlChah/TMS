@@ -80,7 +80,7 @@ const { chromium } = require('playwright');
     await p.screenshot({ path: '/tmp/live.png' });
   });
   await step('inject a scenario and act on an alert', async () => {
-    await go('/');
+    await go('/tower');
     const sc = p.getByRole('button', { name: /storm|snow|accident|scenario|closure/i }).first();
     if (await sc.count()) { await sc.click(); await p.waitForTimeout(1500); }
     await p.getByRole('button', { name: '+6 h' }).click(); await p.waitForTimeout(6000);
@@ -90,7 +90,7 @@ const { chromium } = require('playwright');
   for (const u of ['/fleet', '/service', '/finance', '/learn']) await step('open ' + u, async () => { await go(u); const tabs = p.locator('.tabs button, [role=tab]'); for (let i = 0; i < await tabs.count(); i++) { await tabs.nth(i).click(); await p.waitForTimeout(700); } });
   await step('phone width has no sideways scroll', async () => {
     await p.setViewportSize({ width: 390, height: 800 });
-    for (const u of ['/', '/orders', '/planning', '/ltl', '/finance']) { await go(u); const w = await p.evaluate(() => document.documentElement.scrollWidth); if (w > 392) throw new Error(u + ' is ' + w + 'px wide'); }
+    for (const u of ['/', '/tower', '/orders', '/planning', '/ltl', '/finance']) { await go(u); const w = await p.evaluate(() => document.documentElement.scrollWidth); if (w > 392) throw new Error(u + ' is ' + w + 'px wide'); }
   });
   log(errs.length ? [...new Set(errs)].join('\n') : 'no console or server errors');
   await b.close();

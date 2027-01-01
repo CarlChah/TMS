@@ -8,7 +8,8 @@ export type NavGroup = { id: string; label: string; items: NavItem[] };
 export const MENU: NavGroup[] = [
   {
     id: "operations", label: "Operations", items: [
-      { href: "/", label: "Control tower", hint: "Live map, alerts and what needs attention right now", words: "home map trucks alerts signals weather" },
+      { href: "/", label: "Home", hint: "Your desk's own work: what is waiting on you and the numbers you watch", words: "home start dashboard desk role my work" },
+      { href: "/tower", label: "Control tower", hint: "Live map, alerts and what needs attention right now", words: "map trucks alerts signals weather" },
       { href: "/dispatch", label: "Dispatch board", hint: "Which truck hauls which load, hour by hour", words: "assign schedule gantt trips" },
       { href: "/orders", label: "Orders", hint: "Every shipment booked, and where each one stands", words: "shipments loads book new order" },
       { href: "/ltl", label: "LTL network", hint: "Small shipments that share a truck through terminals", words: "less than truckload linehaul city routes terminals" },
@@ -36,6 +37,7 @@ export const MENU: NavGroup[] = [
   {
     id: "setup", label: "Setup", items: [
       { href: "/data", label: "Your data", hint: "Upload your own orders, trucks, drivers and business rules", words: "upload excel template import rules" },
+      { href: "/homescreen", label: "Home screen", hint: "Choose which desk's work you open on: dispatch, billing, fleet and more", words: "role desk dashboard start page preference settings" },
       { href: "/team", label: "Team", hint: "Invite people and decide what each one can do", words: "users invite access roles account" },
       { href: "/learn", label: "How it works", hint: "Freight terms in plain words, and the math behind the planner", words: "help glossary learn theory" },
     ],

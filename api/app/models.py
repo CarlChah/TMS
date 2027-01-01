@@ -43,6 +43,8 @@ class User(Owned, Base):
     name: Mapped[str] = mapped_column(String(120), default="")
     password_hash: Mapped[str] = mapped_column(String(200), default="")
     role: Mapped[str] = mapped_column(String(12), default="dispatcher")  # owner | dispatcher | driver | customer
+    # Which home screen a staff member opens on (see home.DESKS). It grants nothing: access comes from ``role``.
+    desk: Mapped[str | None] = mapped_column(String(16), nullable=True)
     driver_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -71,6 +73,7 @@ class Invite(Owned, Base):
     company_id: Mapped[int] = _co()
     code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     role: Mapped[str] = mapped_column(String(12))
+    desk: Mapped[str | None] = mapped_column(String(16), nullable=True)  # the home screen a staff invite starts on
     driver_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     label: Mapped[str] = mapped_column(String(120), default="")

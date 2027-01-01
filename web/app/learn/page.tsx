@@ -6,8 +6,8 @@ import { Loading, Tabs } from "@/components/ui";
 import { useApi } from "@/lib/api";
 
 const TOUR: [string, string, string, string][] = [
-  ["1", "Watch the network run", "/", "Press Run in the bar at the top. Trucks leave Boston and the market yards, pick up, rest when the law says so, and deliver. Speed it up to see a full day in under a minute."],
-  ["2", "Break something", "/", "On the control tower, inject an accident, a snowstorm or a breakdown. Watch arrival times move, alerts appear with costed fixes, and the autopilot apply the cheap ones."],
+  ["1", "Watch the network run", "/tower", "Press Run in the bar at the top. Trucks leave Boston and the market yards, pick up, rest when the law says so, and deliver. Speed it up to see a full day in under a minute."],
+  ["2", "Break something", "/tower", "On the control tower, inject an accident, a snowstorm or a breakdown. Watch arrival times move, alerts appear with costed fixes, and the autopilot apply the cheap ones."],
   ["3", "Change what 'best' means", "/planning", "Solve the same loads for dollars, then for emissions, then for dollars under a carbon cap. Compare the plans side by side and trace the trade-off curve."],
   ["4", "See the backhauls", "/planning", "Set 'loads chained per truck' to 1 and solve: that is the textbook transportation problem. Set it to 4 and solve again. The difference in empty miles is what backhaul planning is worth."],
   ["5", "Dispatch by hand", "/dispatch", "Drag an unassigned load onto a truck. The board checks the driver's hours and the pickup window, then locks your choice so the optimizer plans around it."],

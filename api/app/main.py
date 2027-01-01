@@ -96,6 +96,10 @@ from . import eta as eta_mod  # noqa: E402
 
 app.include_router(eta_mod.router)
 
+from . import home as home_mod  # noqa: E402
+
+app.include_router(home_mod.router)
+
 
 @app.exception_handler(ValueError)
 @app.exception_handler(TypeError)

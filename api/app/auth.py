@@ -46,6 +46,8 @@ STAFF = ("owner", "dispatcher")
 ROLES = ("owner", "dispatcher", "driver", "customer")
 OPEN_PREFIXES = ("/api/auth/", "/api/public/")
 OPEN_PATHS = {"/api/health", "/api/glossary", "/api/planning/models", "/api/driver/login", "/docs", "/openapi.json", "/redoc"}
+# A desk is the job a staff member does, and it only picks the home screen they open on. Access comes from the role.
+DESKS = ("manager", "dispatch", "planning", "service", "billing", "fleet")
 SESSION_DAYS = 30
 GUEST_DAYS = 7
 
@@ -61,10 +63,29 @@ class Principal:
     customer_id: int | None = None
     session_id: int | None = None
     guest: bool = False
+    desk: str | None = None
 
     @property
     def staff(self) -> bool:
         return self.role in STAFF
+
+
+def default_desk(role: str) -> str:
+    """The home screen of a staff member nobody has given a desk yet."""
+    return "manager" if role == "owner" else "dispatch"
+
+
+def desk_of(role: str, desk: str | None) -> str | None:
+    if role not in STAFF:
+        return None
+    return desk if desk in DESKS else default_desk(role)
+
+
+def _clean_desk(v) -> str:
+    d = str(v or "").strip().lower()
+    if d not in DESKS:
+        raise HTTPException(400, "Choose one of these desks: " + ", ".join(DESKS) + ".")
+    return d
 
 
 _principal: ContextVar[Principal | None] = ContextVar("tms_principal", default=None)
@@ -210,7 +231,7 @@ def _lookup(token: str) -> Principal | None:
             return None
         stale = (now - co.last_seen).total_seconds() > 300
         p = Principal(user_id=u.id, company_id=u.company_id, role=u.role, name=u.name, email=u.email, driver_id=u.driver_id,
-                      customer_id=u.customer_id, session_id=s.id, guest=co.kind == "guest")
+                      customer_id=u.customer_id, session_id=s.id, guest=co.kind == "guest", desk=u.desk)
         if len(_cache) > 5000:
             _cache.clear()
         _cache[h] = (time.monotonic(), p, s.expires)
@@ -317,7 +338,7 @@ def ensure_customer_user(db: Session, customer: M.Customer) -> M.User:
 
 
 def user_dict(u: M.User) -> dict:
-    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "driver_id": u.driver_id, "customer_id": u.customer_id,
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "desk": desk_of(u.role, u.desk), "driver_id": u.driver_id, "customer_id": u.customer_id,
             "active": u.active, "created": u.created.isoformat(), "last_login": u.last_login.isoformat() if u.last_login else None}
 
 
@@ -325,7 +346,7 @@ def _me(db: Session, p: Principal) -> dict:
     with tenant.system():
         co = db.get(M.Company, p.company_id)
     return {"user": {"id": p.user_id, "name": p.name, "email": p.email, "role": p.role, "driver_id": p.driver_id, "customer_id": p.customer_id,
-                     "staff": p.staff},
+                     "staff": p.staff, "desk": desk_of(p.role, p.desk)},
             "company": {"name": co.account_name or co.name, "carrier": co.name, "public_id": co.public_id, "guest": co.kind == "guest",
                         "source": (co.settings or {}).get("source", "sample")}}
 
@@ -337,7 +358,7 @@ def _session_reply(db: Session, user: M.User, days: float = SESSION_DAYS) -> dic
     with tenant.system():
         co = db.get(M.Company, user.company_id)
     p = Principal(user_id=user.id, company_id=user.company_id, role=user.role, name=user.name, email=user.email, driver_id=user.driver_id,
-                  customer_id=user.customer_id, guest=co.kind == "guest")
+                  customer_id=user.customer_id, guest=co.kind == "guest", desk=user.desk)
     return {"token": token, **_me(db, p)}
 
 
@@ -375,7 +396,7 @@ def signup(conn: HTTPConnection, body: dict = Body(...), db: Session = Depends(d
         me = _principal.get()
         if invite is not None:
             user = M.User(company_id=invite.company_id, email=email, name=name, password_hash=hash_secret(password), role=invite.role,
-                          driver_id=invite.driver_id, customer_id=invite.customer_id, created=now)
+                          desk=invite.desk if invite.role in STAFF else None, driver_id=invite.driver_id, customer_id=invite.customer_id, created=now)
             db.add(user)
             db.flush()
             invite.used_by = user.id
@@ -463,6 +484,21 @@ def change_password(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     return {"ok": True}
 
 
+@router.post("/api/auth/desk")
+@writes
+def set_my_desk(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
+    """A staff member chooses the home screen they open on. It changes nothing about what they may do."""
+    p = principal()
+    if not p.staff:
+        raise HTTPException(403, "Home screens by desk are for carrier staff.")
+    desk = _clean_desk(body.get("desk"))
+    with tenant.use(p.company_id):
+        db.get(M.User, p.user_id).desk = desk
+        db.commit()
+    _cache.clear()
+    return {"desk": desk}
+
+
 @router.get("/api/auth/invite/{code}")
 def invite_info(code: str, db: Session = Depends(dbm.get_db)):
     """What an invite link is for, shown on the join page before the person fills it in."""
@@ -506,7 +542,7 @@ def team(db: Session = Depends(dbm.get_db)):
     invites = db.scalars(select(M.Invite).where(M.Invite.used_by.is_(None), M.Invite.expires > now).order_by(M.Invite.id.desc())).all()
     return {"you": p.user_id, "can_manage": p.role == "owner" and not p.guest,
             "users": [user_dict(u) for u in db.scalars(select(M.User).where(M.User.email.is_not(None)).order_by(M.User.id))],
-            "invites": [{"id": i.id, "role": i.role, "label": i.label, "expires": i.expires.isoformat()} for i in invites]}
+            "invites": [{"id": i.id, "role": i.role, "desk": desk_of(i.role, i.desk), "label": i.label, "expires": i.expires.isoformat()} for i in invites]}
 
 
 @router.post("/api/team/invites")
@@ -518,13 +554,14 @@ def create_invite(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     if role not in ("dispatcher", "driver", "customer"):
         raise HTTPException(400, "An invite is for a dispatcher, a driver or a customer.")
     driver_id, customer_id, who = _link_target(db, role, body)
+    desk = _clean_desk(body["desk"]) if role == "dispatcher" and body.get("desk") else None
     code = secrets.token_urlsafe(18)
     now = utcnow()
-    inv = M.Invite(code_hash=_digest(code), role=role, driver_id=driver_id, customer_id=customer_id,
+    inv = M.Invite(code_hash=_digest(code), role=role, desk=desk, driver_id=driver_id, customer_id=customer_id,
                    label=_clean_name(body.get("label"), "", required=False) or who, created_by=p.user_id, created=now, expires=now + timedelta(days=14))
     db.add(inv)
     db.commit()
-    return {"id": inv.id, "code": code, "path": f"/join?code={code}", "role": role, "label": inv.label, "expires": inv.expires.isoformat()}
+    return {"id": inv.id, "code": code, "path": f"/join?code={code}", "role": role, "desk": desk_of(role, desk), "label": inv.label, "expires": inv.expires.isoformat()}
 
 
 @router.delete("/api/team/invites/{iid}")
@@ -546,16 +583,23 @@ def update_user(uid: int, body: dict = Body(...), db: Session = Depends(dbm.get_
     u = db.get(M.User, uid)
     if u is None:
         raise HTTPException(404, "No such person.")
-    if u.id == p.user_id:
+    access = "role" in body or "active" in body
+    if access and u.id == p.user_id:
         raise HTTPException(400, "You cannot change your own access. Ask another owner.")
+    if "desk" in body:  # only the home screen: nobody is signed out for it
+        if u.role not in STAFF:
+            raise HTTPException(400, "A desk is for office staff. Drivers and customers open on their own pages.")
+        u.desk = _clean_desk(body["desk"])
     if "role" in body:
         if u.role not in STAFF or body["role"] not in STAFF:
             raise HTTPException(400, "Staff can be an owner or a dispatcher.")
         u.role = body["role"]
     if "active" in body:
         u.active = bool(body["active"])
-    revoke_user(db, u.id)
+    if access:
+        revoke_user(db, u.id)
     db.commit()
+    _cache.clear()
     return user_dict(u)
 
 
