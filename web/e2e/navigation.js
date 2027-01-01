@@ -74,8 +74,9 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
     await p.getByRole('tab', { name: /Drivers/, selected: true }).waitFor();
     await p.goBack();
     await p.getByRole('link', { name: /Spot offers open/ }).click();
-    await p.waitForURL('**/orders?status=booked&mode=FTL');
+    await p.waitForURL('**/orders?status=booked&source=spot');
     await p.locator('button.pill.on', { hasText: 'Booked' }).waitFor();
+    await p.getByRole('button', { name: /spot offers from the load board/ }).waitFor();
   });
   await step('no old company name on staff, sign-in or learn screens', async () => {
     for (const u of ['/', '/learn', '/data', '/signin']) { await p.goto(base + u); await p.waitForTimeout(1200); if (/harborline/i.test(await p.locator('body').innerText())) throw new Error('old name on ' + u); }

@@ -370,11 +370,37 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
 #alerts{scroll-margin-top:130px}
 
 /* home screens by desk */
-.homedesk{display:flex;align-items:center;gap:9px;padding:6px 6px 6px 14px;border:1px solid var(--line2);border-radius:999px;background:var(--panel)}
-.homedesk b{font:600 14px/1 var(--body)}
-.hometable th,.hometable td.mono,.hometable td .linkish{white-space:nowrap}
-.homehead>.grow{flex:1 1 300px}
 .homehead{align-items:center}
+.homehead>.grow{flex:1 1 300px}
+.homeswitch .menutrigger{height:38px;gap:8px;padding:0 14px;background:var(--panel)}
+.homeswitch .menutrigger b{font:600 14px/1 var(--body)}
+.menupanel button.menuitem{width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.menupanel button.menuitem:hover,.menupanel button.menuitem:focus-visible{background:hsla(0,0%,100%,.07)}
+.menupanel button.menuitem[aria-pressed=true]{background:rgba(75,146,241,.14)}
+.menupanel button.menuitem[aria-pressed=true] b{color:#cfe1fb}
+.menunote{margin:4px 6px 2px;padding:8px 5px 4px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.4;color:var(--muted)}
+.homehint{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.homehint>span{flex:1}
+.hometable th,.hometable td.mono,.hometable td.num,.hometable td .linkish{white-space:nowrap}
+.hometable td.rowend{text-align:right;white-space:nowrap}
+.hometable td.rowend>*+*{margin-left:8px}
+/* a list with many columns turns each row into a small card when its panel is narrow (a phone, or two lists side by side on a
+   small laptop): what it is and its action on the first line, the rest labelled underneath */
+.homelist{container-type:inline-size}
+@container (max-width:640px){
+  .wide .hometable,.wide .hometable tbody{display:block}
+  .wide .hometable thead{display:none}
+  .wide .hometable tr{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;padding:11px 16px;border-top:1px solid var(--line)}
+  .wide .hometable tr:first-child{border-top:0}
+  .wide .hometable tr::before{content:"";flex-basis:100%;order:2}
+  .wide .hometable td{padding:0;border:0;order:3;text-align:left;white-space:normal}
+  .wide .hometable td:first-child{order:0;font-weight:600;font-size:15px}
+  .wide .hometable td.rowend{order:1;margin-left:auto}
+  .wide .hometable td.blank{display:none}
+  .wide .hometable td[data-label]::before{content:attr(data-label);margin-right:6px;font:500 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .wide .hometable td .tiny{display:inline;margin-left:6px}
+}
+.listmore{padding:9px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 .linkish{background:none;border:0;padding:0;font:inherit;color:#9cc4fa;cursor:pointer;text-decoration:none}
 .linkish:hover{text-decoration:underline}
 .homelists{align-items:start}
@@ -387,5 +413,8 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
 .homeshortitem,.deskcard{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);text-decoration:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
 .homeshortitem:hover,.deskcard:hover{border-color:hsla(0,0%,100%,.45);background:hsla(0,0%,100%,.04)}
 .homeshortitem small,.deskcard small{color:var(--muted);font-size:12.5px;line-height:1.4}
-.deskcard[aria-checked=true]{border-color:var(--accent,#4b92f1);background:rgba(75,146,241,.10)}
-.deskcard b{font:600 16px/1.2 var(--body)}
+.deskgrid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.deskcard{gap:6px;padding:16px}
+.deskcard[aria-pressed=true]{border-color:var(--acc);background:rgba(75,146,241,.10)}
+.deskcard b{font:600 17px/1.2 var(--body)}
+.deskcard .deskgo{margin-top:6px;font-size:12.5px;color:#9cc4fa}

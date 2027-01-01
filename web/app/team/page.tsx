@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { DESKS, deskLabel } from "@/lib/desks";
 import { useLive } from "@/lib/live";
 
-const ROLE: Record<string, string> = { owner: "Owner", dispatcher: "Dispatcher", driver: "Driver", customer: "Customer" };
+const ROLE: Record<string, string> = { owner: "Owner", dispatcher: "Office staff", driver: "Driver", customer: "Customer" };
 const when = (s?: string | null) => (s ? new Date(s + "Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "never");
 
 function LinkBox({ path, note }: { path: string; note: string }) {
@@ -28,13 +28,13 @@ function LinkBox({ path, note }: { path: string; note: string }) {
 }
 
 export default function Team() {
-  const { me, reload: reloadMe } = useAuth();
+  const { me, setDesk: setMyDesk } = useAuth();
   const { meta, toast } = useLive();
   const team = useApi<any>("/api/team");
   const fleet = useApi<any>("/api/fleet");
   const [role, setRole] = useState("dispatcher");
   const [ref, setRef] = useState("");
-  const [desk, setDesk] = useState("dispatch");
+  const [desk, setInviteDesk] = useState("dispatch");
   const [made, setMade] = useState<{ path: string; note: string } | null>(null);
   const [pw, setPw] = useState({ current: "", new: "" });
   const [busy, setBusy] = useState(false);
@@ -67,12 +67,10 @@ export default function Team() {
     team.reload();
   });
   const setUserDesk = (u: any, d: string) => run(async () => {
-    if (u.id === team.data.you) {
-      await api("/api/auth/desk", { body: { desk: d } });
-      reloadMe();
-    } else await api(`/api/team/users/${u.id}`, { method: "PATCH", body: { desk: d } });
+    if (u.id === team.data.you) await setMyDesk(d);
+    else await api(`/api/team/users/${u.id}`, { method: "PATCH", body: { desk: d } });
     team.reload();
-    toast(`${u.name} now opens on the ${deskLabel(d)} home screen.`);
+    toast(u.id === team.data.you ? `You now open on the ${deskLabel(d).toLowerCase()} home screen.` : `${u.name} now opens on the ${deskLabel(d).toLowerCase()} home screen.`);
   });
   const changePw = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +84,7 @@ export default function Team() {
   return (
     <div className="page">
       <div className="pagehead"><div className="grow"><h1>Team and access</h1>
-        <p>Who can sign in to {me?.company.name}. Dispatchers and owners run the carrier, and each one&apos;s desk decides the home screen they open on. A driver sees only their own trips, and a customer only their own shipments.</p></div></div>
+        <p>Who can sign in to {me?.company.name}. Owners and office staff run the carrier and can reach every screen. Each one&apos;s desk decides the home screen they open on. A driver sees only their own trips, and a customer only their own shipments.</p></div></div>
       {guest && <div className="note warn" style={{ marginBottom: 14 }}>This is a guest demo. Create an account (top right) to invite people and keep your work.</div>}
       <div className="grid g2">
         <div className="panel">
@@ -100,7 +98,7 @@ export default function Team() {
                     <td>{u.name}{u.id === team.data.you && <span className="muted"> (you)</span>}</td>
                     <td className="mono small">{u.email}</td>
                     <td><Chip label={ROLE[u.role] || u.role} tone={u.role === "owner" ? "acc" : ""} />{!u.active && <> <Chip label="Switched off" tone="bad" /></>}</td>
-                    <td>{!u.desk ? <span className="muted">n/a</span> : can || u.id === team.data.you
+                    <td>{!u.desk ? null : can || u.id === team.data.you
                       ? <select className="pillsel" aria-label={`Desk for ${u.name}`} value={u.desk} disabled={busy} onChange={(e) => setUserDesk(u, e.target.value)}>{DESKS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
                       : deskLabel(u.desk)}</td>
                     <td className="small">{when(u.last_login)}</td>
@@ -118,7 +116,7 @@ export default function Team() {
                   <option value="dispatcher">Office staff</option><option value="driver">Driver</option><option value="customer">Customer</option>
                 </select></label>
               {role === "dispatcher" && <label className="field" style={{ flex: "2 1 220px" }}><span>Their desk</span>
-                <select value={desk} onChange={(e) => { setDesk(e.target.value); setMade(null); }}>
+                <select value={desk} onChange={(e) => { setInviteDesk(e.target.value); setMade(null); }}>
                   {DESKS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
                 </select></label>}
               {needsRef && <label className="field" style={{ flex: "2 1 220px" }}><span>{role === "driver" ? "Which driver" : "Which customer"}</span>
@@ -131,7 +129,7 @@ export default function Team() {
               <button className="btn primary" disabled={busy || !can || (needsRef && !ref)} onClick={invite} title={can ? "" : "Only the account owner can invite people"}>Make an invite link</button>
               {needsRef && <button className="btn" disabled={busy || !ref} onClick={preview}>Make a 24-hour view-as link</button>}
             </div>
-            {role === "dispatcher" && <div className="muted small">The desk decides the home screen they open on: {DESKS.find((d) => d.id === desk)?.hint.toLowerCase()}. They can reach every screen and can change it themselves under Setup.</div>}
+            {role === "dispatcher" && <div className="muted small">The desk decides the home screen they open on. {deskLabel(desk)}: {DESKS.find((d) => d.id === desk)?.hint.toLowerCase()}. They can still reach every screen, and can change it themselves under Setup.</div>}
             {!can && !guest && <div className="muted small">Only the account owner can invite people. You can still make view-as links.</div>}
             {made && <LinkBox path={made.path} note={made.note} />}
             {team.data.invites.length > 0 && <div>

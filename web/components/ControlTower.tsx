@@ -3,8 +3,12 @@ import { useMemo, useState } from "react";
 import { AlertCard, useDetail } from "@/components/details";
 import LiveMap from "@/components/LiveMap";
 import { Loading, Term, Tile } from "@/components/ui";
-import { api, fmtRange, fmtT, money, num, useApi } from "@/lib/api";
+import { api, fmtT, money, num, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import type { HomeData } from "./DeskHome";
+import EventFeed from "./EventFeed";
+import { HomeHead } from "./HomeHead";
+import TruckPanel, { useTruck } from "./TruckPanel";
 import WorkQueue from "./WorkQueue";
 
 const KIND_ICON: Record<string, string> = { weather: "Weather", traffic: "Traffic", accident: "Accident", closure: "Closure", breakdown: "Breakdown", dock_delay: "Dock delay" };
@@ -21,9 +25,10 @@ function hash(s: string): string {
   return String(h >>> 0);
 }
 
-/** The live map, alerts, signals and event feed. `head` replaces the usual page heading, for a desk that opens on this screen. */
-export default function ControlTower({ head }: { head?: React.ReactNode }) {
-  const { trucks, signals, events, sim, meta, toast, refresh, setSetting } = useLive();
+/** The live map, alerts, signals and event feed. With `home`, it is drawn as the dispatch desk's home screen. */
+export default function ControlTower({ home }: { home?: boolean }) {
+  const { trucks, signals, events, sim, meta, toast, refresh, setSetting, openAlerts } = useLive();
+  const { data: desk } = useApi<HomeData>("/api/home?desk=dispatch", 5000);
   const { data: k, error } = useApi<any>("/api/analytics/overview", 4000);
   const { data: alerts, reload: reloadAlerts } = useApi<any[]>("/api/alerts?status=open", 4000);
   const realOn = !!sim?.settings?.real_weather;
@@ -34,8 +39,7 @@ export default function ControlTower({ head }: { head?: React.ReactNode }) {
   const detail = useDetail();
   const [selTruck, setSelTruck] = useState<number | null>(null);
   const [showRush, setShowRush] = useState(false);
-  const tripId = trucks.find((t) => t.id === selTruck)?.trip_id ?? null;
-  const { data: trip } = useApi<any>(tripId ? `/api/trips/${tripId}` : null, 6000);
+  const { truck, trip, route } = useTruck(trucks, selTruck);
   const shown = useMemo(() => signals.filter((s) => showRush || !s.label.includes("rush hour"))
     // simulated and injected first, then real alerts with the hardest slowdowns on top
     .sort((a, b) => Number(a.source === "nws") - Number(b.source === "nws") || (a.source === "nws" ? a.factor - b.factor : 0)), [signals, showRush]);
@@ -61,7 +65,7 @@ export default function ControlTower({ head }: { head?: React.ReactNode }) {
   const tickMs = sim?.running ? 500 : 300;
   return (
     <div className="page">
-      {head || (
+      {home ? <HomeHead desk="dispatch" title={desk?.title || "Dispatch home"} lead="The control tower: every truck live, and what needs a dispatcher. Blue arrows are hauling freight, hollow ones are running empty. Click a truck to see its driver, load and route." /> : (
         <div className="pagehead">
           <div className="grow">
             <h1>Control tower</h1>
@@ -69,7 +73,7 @@ export default function ControlTower({ head }: { head?: React.ReactNode }) {
           </div>
         </div>
       )}
-      <WorkQueue overview={k} />
+      <WorkQueue items={desk?.queue} live={{ alerts: openAlerts }} />
       {!k ? <Loading error={error} /> : (
         <div className="grid g6" style={{ marginBottom: 14 }}>
           <Tile label="Trucks rolling" value={k.trucks_rolling} unit={`of ${k.trucks_total}`} sub={`${k.trucks_down} out of service`} />
@@ -83,31 +87,8 @@ export default function ControlTower({ head }: { head?: React.ReactNode }) {
       <div className="grid split">
         <div className="grid">
           <LiveMap trucks={trucks} signals={shown} realWeather={realOn ? wxShapes?.outlines : undefined} terminals={meta?.terminals || []} selected={selTruck} onSelect={(t) => setSelTruck(t?.id ?? null)}
-            route={selTruck && trip?.route?.length ? trip.route : undefined} height="min(64vh, 640px)" tickMs={tickMs} />
-          {selTruck != null && (() => {
-            const t = trucks.find((x) => x.id === selTruck);
-            if (!t) return null;
-            return (
-              <div className="panel">
-                <div className="ph">
-                  <h3>{t.unit}{trip ? ` · ${trip.driver}` : ""}</h3>
-                  {trip && <button className="btn sm" onClick={() => detail.openTrip(trip.id)}>Open trip {trip.number}</button>}
-                  <button className="pill sm" onClick={() => setSelTruck(null)}>Clear</button>
-                </div>
-                <div className="pb small">
-                  {trip ? (
-                    <div className="row wrap" style={{ gap: "6px 22px" }}>
-                      <span><span className="muted">Next stop</span> {t.next?.name || "none"}</span>
-                      <span><span className="muted"><Term t="ETA">ETA</Term></span> <span className="mono">{fmtT(t.next?.eta)}</span>{fmtRange(t.next?.eta_lo, t.next?.eta_hi) && <span className="muted" title="8 arrivals in 10 have fallen inside this range, judged from this carrier's own past trips"> · likely {fmtRange(t.next?.eta_lo, t.next?.eta_hi)}</span>}</span>
-                      <span><span className="muted"><Term t="HOS">Hours left</Term></span> <span className="mono">{trip.hos?.drive_left_h} h driving</span></span>
-                      <span><span className="muted">Miles so far</span> <span className="mono">{num(trip.loaded_mi)} loaded, {num(trip.empty_mi)} empty</span></span>
-                      {trip.revenue > 0 && <span><span className="muted">Revenue</span> <span className="mono">{money(trip.revenue)}</span></span>}
-                    </div>
-                  ) : <span className="muted">{t.status === "available" ? "Parked and available. No trip assigned." : t.status === "maintenance" ? "In the shop for maintenance." : "Out of service."}</span>}
-                </div>
-              </div>
-            );
-          })()}
+            route={route} height="min(64vh, 640px)" tickMs={tickMs} />
+          {truck && <TruckPanel truck={truck} trip={trip} onClear={() => setSelTruck(null)} openTrip={detail.openTrip} />}
           <div className="panel">
             <div className="ph"><h3>Make something happen</h3><span className="small muted">Inject a <Term t="Signal">signal</Term> and watch the system react</span></div>
             <div className="pb row wrap">
@@ -175,14 +156,7 @@ export default function ControlTower({ head }: { head?: React.ReactNode }) {
           </div>
           <div className="panel">
             <div className="ph"><h3>Event feed</h3></div>
-            <ul className="feed scroll" style={{ maxHeight: 380 }}>
-              {events.slice(0, 60).map((e, i) => (
-                <li key={i} style={{ cursor: e.entity_id ? "pointer" : undefined }} onClick={() => e.entity_id && (e.entity === "trip" ? detail.openTrip(e.entity_id) : e.entity === "order" ? detail.openOrder(e.entity_id) : null)}>
-                  <time>{fmtT(e.ts)}</time><span>{e.message}</span>
-                </li>
-              ))}
-              {!events.length && <li><time /> <span className="muted">Press Run to start the day.</span></li>}
-            </ul>
+            <EventFeed events={events} limit={60} maxHeight={380} openOrder={detail.openOrder} openTrip={detail.openTrip} />
           </div>
         </div>
       </div>

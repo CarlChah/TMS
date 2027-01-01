@@ -13,8 +13,10 @@ type Auth = {
   signIn: (reply: Me & { token: string }) => void;
   signOut: () => Promise<void>;
   reload: () => void;
+  /** Choose the desk whose home screen this person opens on. It changes nothing about what they can reach. */
+  setDesk: (desk: string) => Promise<void>;
 };
-const Ctx = createContext<Auth>({ me: undefined, signIn: () => {}, signOut: async () => {}, reload: () => {} });
+const Ctx = createContext<Auth>({ me: undefined, signIn: () => {}, signOut: async () => {}, reload: () => {}, setDesk: async () => {} });
 export const useAuth = () => useContext(Ctx);
 
 /** Where a person lands after signing in, by role. */
@@ -62,5 +64,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setMe(null);
   }, []);
-  return <Ctx.Provider value={{ me, signIn, signOut, reload: load }}>{children}</Ctx.Provider>;
+  const setDesk = useCallback(async (desk: string) => {
+    await api("/api/auth/desk", { body: { desk } });
+    setMe((old) => (old ? { ...old, user: { ...old.user, desk } } : old));
+  }, []);
+  return <Ctx.Provider value={{ me, signIn, signOut, reload: load, setDesk }}>{children}</Ctx.Provider>;
 }

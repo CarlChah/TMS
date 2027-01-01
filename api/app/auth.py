@@ -492,10 +492,9 @@ def set_my_desk(body: dict = Body(...), db: Session = Depends(dbm.get_db)):
     if not p.staff:
         raise HTTPException(403, "Home screens by desk are for carrier staff.")
     desk = _clean_desk(body.get("desk"))
-    with tenant.use(p.company_id):
-        db.get(M.User, p.user_id).desk = desk
-        db.commit()
-    _cache.clear()
+    db.get(M.User, p.user_id).desk = desk
+    db.commit()
+    _cache.clear()  # the sign-in cache holds each person's desk
     return {"desk": desk}
 
 
@@ -507,7 +506,7 @@ def invite_info(code: str, db: Session = Depends(dbm.get_db)):
         if inv is None or inv.used_by is not None or inv.expires <= utcnow():
             raise HTTPException(404, "That invite link is no longer valid. Ask for a new one.")
         co = db.get(M.Company, inv.company_id)
-        return {"company": co.account_name or co.name, "role": inv.role, "label": inv.label}
+        return {"company": co.account_name or co.name, "role": inv.role, "desk": desk_of(inv.role, inv.desk), "label": inv.label}
 
 
 # -- team: staff manage who can sign in ---------------------------------------------------------
