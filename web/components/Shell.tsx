@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, fmtT } from "@/lib/api";
+import { api, fmtT, useApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useLive } from "@/lib/live";
 import { useDetail } from "./details";
@@ -14,7 +14,7 @@ const SPEEDS = [1, 30, 60, 180, 600, 1800];
 const SWITCHES: [string, string, string][] = [
   ["autopilot", "Autopilot", "The system plans, dispatches and applies low-cost fixes by itself. Off, a dispatcher approves each step."],
   ["random_signals", "Random signals", "Let the simulator invent traffic, weather, breakdowns and dock delays."],
-  ["real_weather", "Real weather", "Also apply the weather alerts in effect right now, from the National Weather Service. Needs internet access."],
+  ["real_weather", "Real weather", "Also apply the weather alerts in effect right now, from the National Weather Service, in their true outlines on the map."],
   ["broker_overflow", "Partner carriers", "When no truck of ours can reach a contract load in time, hand it to a partner carrier at a quoted price."],
 ];
 
@@ -22,6 +22,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { me, signOut } = useAuth();
   const { sim, connected, control, setSetting, openAlerts, refresh, toast, meta } = useLive();
+  const realOn = !!sim?.settings?.real_weather;
+  const { data: wx } = useApi<any>(realOn ? "/api/weather?outlines=false" : null, 15000);
+  // what the switch is doing right now, so nobody has to guess whether it worked
+  const wxNote = !realOn ? "" : !wx ? "Switching on." : wx.error ? wx.error + " It will try again by itself."
+    : !wx.fetched_at ? "On. Asking the weather service what is in effect now."
+    : wx.applied || !wx.outlines_loading ? `On and working: ${wx.applied} real ${wx.applied === 1 ? "alert is" : "alerts are"} slowing roads now, of ${wx.alerts_relevant} in effect that matter to trucks. See the Control tower map.`
+    : `On. Loading the outlines of ${wx.alerts_relevant} alerts, about a minute.`;
   const own = meta?.source === "upload"; // a company's uploaded data is loaded, not the sample carrier
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -122,7 +129,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               {SWITCHES.map(([key, label, hint]) => (
                 <label key={key} className="switchrow">
                   <input type="checkbox" checked={key === "broker_overflow" ? sim?.settings?.broker_overflow !== false : !!sim?.settings?.[key]} onChange={(e) => setSetting({ [key]: e.target.checked })} />
-                  <span><b>{label}</b><small>{hint}</small></span>
+                  <span><b>{label}</b><small>{hint}</small>{key === "real_weather" && wxNote && <small style={{ color: wx?.error ? "var(--warn2)" : "#cfe1fb" }}>{wxNote}</small>}</span>
                 </label>
               ))}
               <div className="switchrow">

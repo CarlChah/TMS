@@ -20,7 +20,7 @@ DEFAULT_SETTINGS = {
     "autopilot_cost_limit": 600.0,  # apply suggested fixes up to this cost automatically
     "random_signals": True,  # the simulator invents traffic, weather and breakdowns
     "signal_intensity": 1.0,
-    "real_weather": False,  # also apply live National Weather Service alerts (needs internet access)
+    "real_weather": False,  # also apply live National Weather Service alerts (the server asks api.weather.gov)
     "objective": {"mode": "single", "primary": "profit"},
     "ftl_horizon_hours": 60,
     "ftl_max_chain": 4,

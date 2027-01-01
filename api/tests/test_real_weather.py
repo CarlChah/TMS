@@ -54,7 +54,7 @@ def wx(client, tmp_path):
         alert("urn:marine", "Small Craft Advisory", 6, {"type": "Polygon", "coordinates": square(*BOSTON)}),
         alert("urn:cancelled", "Blizzard Warning", 6, {"type": "Polygon", "coordinates": square(*DALLAS)}, mtype="Cancel"),
         alert("urn:over", "Ice Storm Warning", -1, {"type": "Polygon", "coordinates": square(*DALLAS)}),
-        alert("urn:west", "Winter Storm Warning", 6, {"type": "Polygon", "coordinates": square(-120.0, 39.0)}, ugc=("CAZ072",)),
+        alert("urn:alaska", "Winter Storm Warning", 6, {"type": "Polygon", "coordinates": square(-150.0, 61.0)}, ugc=("AKZ101",)),
     ])
     client.patch("/api/sim/settings", json={"random_signals": False})  # only real weather moves speeds in these tests
     clock = SimpleNamespace(now=NOW)
