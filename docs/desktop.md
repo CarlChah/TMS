@@ -64,8 +64,9 @@ planner, the what-if lab. Or create an account; it is kept on your computer like
 
 Everything works as it does online, with these differences:
 
-- **Your work stays on your computer.** Nothing is sent anywhere. Close the app and open it again tomorrow and the clock,
-  the orders and your sign-in are where you left them.
+- **Your work stays on your computer.** None of it is sent anywhere. Close the app and open it again tomorrow and the
+  clock, the orders and your sign-in are where you left them. The app uses the internet for two things only: asking
+  GitHub whether a newer version exists, and fetching weather alerts if you switch **Real weather** on.
 - **A demo is kept until you leave it.** Online, an unused demo is removed after a day. Here it stays until you choose
   **Leave** (the app asks first). To keep it for good, choose **Save to an account**.
 - **Links open on your computer only.** Tracking links, customer invites and driver links point at your own computer, so
@@ -73,6 +74,7 @@ Everything works as it does online, with these differences:
   share real links with other people, use the online version or host it yourself.
 - **The what-if lab runs on your computer's processor**, which is usually much faster than the free online server.
 - **Real weather** is the one feature that needs the internet. Switched off, or offline, the simulated weather is used.
+  Anything else you click that lives on the web, such as a link to this guide, opens in your own browser.
 
 The **File** menu has **Show where my data is kept** and **Show the log**.
 

@@ -11,11 +11,62 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LIMIT_MINUTES = 25; // a build machine must never be left waiting on a test that cannot finish
+const blank = () => ({ ok: false, version: app.getVersion(), platform: process.platform, arch: process.arch, electron: process.versions.electron, steps: [] });
+const logTail = (logFile, lines = 40) => {
+  try {
+    return fs.readFileSync(logFile, "utf8").trim().split("\n").slice(-lines);
+  } catch {
+    return [];
+  }
+};
+let finished = false;
+
+/** The app could not get as far as the test (the server did not start, or stopped). Record why and leave: under
+ *  test nobody is there to answer a dialog box. */
+exports.abort = async function abort({ win, dir, logFile, reason, stop }) {
+  if (finished) return;
+  finished = true;
+  const out = blank();
+  out.steps.push({ name: "the TMS starts", ok: false, seconds: 0, error: String(reason).slice(0, 600) });
+  out.log_tail = logTail(logFile);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (win && !win.isDestroyed()) fs.writeFileSync(path.join(dir, "failed.png"), (await win.webContents.capturePage()).toPNG());
+  } catch {}
+  try {
+    fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(out, null, 2));
+  } catch {}
+  if (stop) await Promise.race([stop(), sleep(8000)]).catch(() => {});
+  app.exit(1);
+};
 
 exports.run = async function run({ win, origin, dir, logFile, stop }) {
   fs.mkdirSync(dir, { recursive: true });
-  const out = { ok: false, version: app.getVersion(), platform: process.platform, arch: process.arch, electron: process.versions.electron, steps: [] };
-  const js = (code) => win.webContents.executeJavaScript(code, true);
+  const out = blank();
+  const limit = setTimeout(() => {
+    const at = out.steps.length ? `after "${out.steps[out.steps.length - 1].name}"` : "before the first step";
+    out.steps.push({ name: "the whole test finishes in time", ok: false, seconds: LIMIT_MINUTES * 60, error: `Stopped ${at}: the test was still going after ${LIMIT_MINUTES} minutes.` });
+    finish().catch(() => app.exit(1));
+  }, LIMIT_MINUTES * 60 * 1000);
+  win.webContents.on("render-process-gone", (_e, details) => {
+    out.steps.push({ name: "the window keeps running", ok: false, seconds: 0, error: `The window's process ended: ${details && details.reason}` });
+    finish().catch(() => app.exit(1));
+  });
+  const finish = async () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(limit);
+    out.log_tail = logTail(logFile, out.ok ? 15 : 40);
+    fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(out, null, 2));
+    await Promise.race([stop(), sleep(8000)]).catch(() => {}); // the server first, so nothing is left running
+    app.exit(out.ok ? 0 : 1); // the verdict is the exit code
+  };
+  // A page that has crashed or frozen never answers; give up on one question after three minutes.
+  const js = (code) => Promise.race([
+    win.webContents.executeJavaScript(code, true),
+    sleep(180000).then(() => Promise.reject(new Error("the window did not answer within three minutes"))),
+  ]);
   const until = async (what, code, seconds = 60) => {
     const end = Date.now() + seconds * 1000;
     for (;;) {
@@ -115,15 +166,11 @@ exports.run = async function run({ win, origin, dir, logFile, stop }) {
     });
     out.ok = true;
   } catch {
+    if (finished) return;
     // what the window showed when it went wrong, for whoever reads the build's results
     await shot("failed.png");
     out.failed_at = await js(`({ address: location.href, text: document.body.innerText.slice(0, 500) })`).catch(() => null);
   }
 
-  try {
-    out.log_tail = fs.readFileSync(logFile, "utf8").trim().split("\n").slice(-15);
-  } catch {}
-  fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(out, null, 2));
-  await stop(); // the server first, so nothing is left running, then leave with the verdict as the exit code
-  app.exit(out.ok ? 0 : 1);
+  await finish();
 };

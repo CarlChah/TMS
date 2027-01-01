@@ -54,7 +54,9 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
+    # Text is UTF-8 whatever the computer's own encoding is (on Windows it is otherwise a legacy code page, and a
+    # carrier or city name with an accent could then stop a file being read or a log line being written).
+    [("X utf8", None, "OPTION")],
     exclude_binaries=True,
     name="tms-backend",
     console=True,  # it has no window of its own; the app starts it hidden and keeps what it prints as the log

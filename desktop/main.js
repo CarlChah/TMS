@@ -32,6 +32,10 @@ app.setName("GehirnTruckOp");
 // desktops) let it be drawn in software instead of not at all. Chromium keeps this off for the open web; this
 // window only ever shows the TMS's own pages, from this computer.
 app.commandLine.appendSwitch("enable-unsafe-swiftshader");
+// The browser engine would otherwise ask Google's servers for updates to parts of itself. This app says it keeps to
+// this computer, so it does not: the only things it asks the internet are listed in docs/desktop.md.
+app.commandLine.appendSwitch("disable-component-update");
+app.commandLine.appendSwitch("disable-background-networking");
 
 const userData = app.getPath("userData");
 const dataDir = path.join(userData, "data");
@@ -217,6 +221,7 @@ function stopServer() {
 
 async function serverDied() {
   if (quitting || !mainWindow) return;
+  if (SELF_TEST_DIR) return require("./selftest").abort({ win: mainWindow, dir: SELF_TEST_DIR, logFile, reason: "The TMS server stopped while the test was running." });
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: "error", buttons: ["Start it again", "Show the log", "Quit"], defaultId: 0, cancelId: 2,
     message: "The TMS stopped unexpectedly", detail: "Your data is safe: it is saved as you work. Starting again picks up where the clock stopped.",
@@ -290,6 +295,7 @@ async function boot() {
   restarting = false;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (!result.ok) {
+    if (SELF_TEST_DIR) return require("./selftest").abort({ win: mainWindow, dir: SELF_TEST_DIR, logFile, reason: result.reason, stop: stopServer });
     const running = result.reason === "already-running";
     status(running ? "GehirnTruckOp is already open" : "The TMS could not start", true);
     const { response } = await dialog.showMessageBox(mainWindow, running

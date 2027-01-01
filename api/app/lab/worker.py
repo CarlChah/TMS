@@ -78,10 +78,15 @@ def main(argv: list[str]) -> int:
         spec = json.load(f)
 
     def progress(day: int, total: int) -> None:
-        tmp = out_path + ".progress.tmp"
-        with open(tmp, "w") as f:
-            json.dump({"day": day, "days": total}, f)
-        os.replace(tmp, out_path + ".progress")
+        # Only a note for the screen's progress bar. On Windows a file cannot be replaced at the instant another
+        # process is reading it, and a missed note must not cost the whole run.
+        try:
+            tmp = out_path + ".progress.tmp"
+            with open(tmp, "w") as f:
+                json.dump({"day": day, "days": total}, f)
+            os.replace(tmp, out_path + ".progress")
+        except OSError:
+            pass
 
     try:
         result = {"ok": True, "metrics": run(spec, progress)}

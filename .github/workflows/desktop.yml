@@ -61,6 +61,9 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       NEXT_TELEMETRY_DISABLED: "1"
+      # electron-builder leaves a pull request's Mac app unsigned unless told otherwise. The free ad-hoc signature
+      # needs no secret, and a pull request must build exactly what a release will.
+      CSC_FOR_PULL_REQUEST: "true"
     defaults:
       run:
         shell: bash
@@ -127,15 +130,33 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Start-Process -FilePath "desktop\dist\GehirnTruckOp-windows-setup.exe" -ArgumentList "/S" -Wait
+          # Waits for one program, not for everything it started, and never for ever.
+          function Wait-Or-Stop($process, $minutes, $what) {
+            $null = $process.Handle   # keeps the exit code readable once it has ended
+            if (-not $process.WaitForExit($minutes * 60 * 1000)) {
+              taskkill /PID $process.Id /T /F | Out-Null
+              throw "$what was still running after $minutes minutes"
+            }
+            return $process.ExitCode
+          }
+          $setup = Start-Process -FilePath "desktop\dist\GehirnTruckOp-windows-setup.exe" -ArgumentList "/S" -PassThru
+          $code = Wait-Or-Stop $setup 10 "The installer"
+          if ($code -ne 0) { throw "The installer failed (exit code $code)" }
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "GehirnTruckOp.exe" | Select-Object -First 1
           if (-not $exe) { throw "The installer did not put GehirnTruckOp.exe under $env:LOCALAPPDATA\Programs" }
-          Write-Host "Installed at $($exe.FullName)"
+          Write-Host "Installed at $($exe.FullName) ($(Get-Date -Format T))"
+          if (Get-Process -Name "GehirnTruckOp" -ErrorAction SilentlyContinue) { throw "The installer started the app by itself, which a silent install must not do" }
           New-Item -ItemType Directory -Force selftest | Out-Null
           $env:TMS_DESKTOP_SELFTEST = "$PWD\selftest"
           $env:TMS_DESKTOP_USER_DATA = "$env:RUNNER_TEMP\profile"
-          $run = Start-Process -FilePath $exe.FullName -PassThru -Wait
-          if ($run.ExitCode -ne 0) { throw "The self-test failed (exit code $($run.ExitCode))" }
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          $code = Wait-Or-Stop $app 30 "The app's self-test"
+          Write-Host "The self-test ended with exit code $code ($(Get-Date -Format T))"
+          if ($code -ne 0) { throw "The self-test failed (exit code $code)" }
+          # Nothing of the app may be left running once it has quit.
+          Start-Sleep -Seconds 3
+          $left = Get-Process -Name "tms-backend", "GehirnTruckOp" -ErrorAction SilentlyContinue
+          if ($left) { $left | Format-Table Id, ProcessName, StartTime; throw "The app left a program running after it quit" }
 
       - name: Install it and run the app's self-test (Linux)
         if: runner.os == 'Linux'
@@ -161,6 +182,12 @@ jobs:
             "
           else
             echo "No self-test result was written."
+          fi
+          # the server's own log, when the run left one
+          log="$RUNNER_TEMP/profile/logs/server.log"
+          if [ -f "$log" ]; then
+            mkdir -p selftest && cp "$log" selftest/server.log
+            if [ ! -f selftest/result.json ] || grep -q '"ok": false' selftest/result.json; then echo "--- server.log"; tail -n 60 "$log"; fi
           fi
 
       - name: Keep the self-test results
