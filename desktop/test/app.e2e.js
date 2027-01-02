@@ -32,8 +32,9 @@ const serversRunning = () => {
   }
 };
 
-async function open() {
-  const app = await electron.launch({ executablePath: program, args: ["--no-sandbox"], env });
+const netLog = path.join(work, "net.json"); // every connection the first start makes, written by the browser engine itself
+async function open(extra = []) {
+  const app = await electron.launch({ executablePath: program, args: ["--no-sandbox", ...extra], env });
   const win = await app.firstWindow();
   await win.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//, { timeout: 120000 });
   const errors = [];
@@ -49,7 +50,7 @@ const api = (win, method, url, body) => win.evaluate(async ([method, url, body])
   console.log("App: " + program);
 
   console.log("First start");
-  let s = await open();
+  let s = await open(["--log-net-log=" + netLog]);
   await s.win.getByRole("button", { name: /Try the demo/ }).click();
   await s.win.locator("header .acct").waitFor({ timeout: 60000 });
   check((await s.win.locator("header .acct").innerText()).toLowerCase().includes("kept on this computer"), "a demo opens and says it is kept on this computer");
@@ -112,6 +113,19 @@ const api = (win, method, url, body) => win.evaluate(async ([method, url, body])
 
   console.log("Quit and open again");
   await s.app.close();
+  await sleep(1500);
+  // The app says it keeps to this computer. The one thing it may ask the internet by itself is whether a newer
+  // version exists (GitHub). Anything else, such as the browser engine fetching a dictionary, is a fault.
+  const outside = new Set();
+  try {
+    for (const m of fs.readFileSync(netLog, "utf8").matchAll(/"(?:url|host)":"([^"]+)"/g)) {
+      const host = m[1].replace(/^[a-z]+:\/\//, "").split("/")[0].replace(/:\d+$/, "");
+      if (host && !/^(127\.0\.0\.1|localhost|api\.github\.com)$/.test(host)) outside.add(host);
+    }
+    check(outside.size === 0, "nothing was sent to an outside server" + (outside.size ? " (it contacted " + [...outside].join(", ") + ")" : ""));
+  } catch (e) {
+    check(false, "the record of connections could be read: " + e.message);
+  }
   await sleep(1500);
   check(serversRunning() === 0, "quitting stops the server");
   s = await open();

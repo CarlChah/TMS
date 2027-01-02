@@ -72,6 +72,13 @@ def run(spec: dict, progress=None) -> dict:
     return out
 
 
+def solver_stats() -> dict:
+    """What HiGHS did in this process: models solved, seconds spent, and how many ran into their time limit."""
+    from tms_optimizer import lp
+
+    return {k: (round(v, 1) if isinstance(v, float) else v) for k, v in lp.STATS.items()}
+
+
 def benchmark(days: int = 1, profile: bool = True) -> int:
     """Time one optimizer run of the sample carrier on this computer and show where the time goes.
 
@@ -96,7 +103,8 @@ def benchmark(days: int = 1, profile: bool = True) -> int:
         prof.enable()
     run(spec, progress)
     prof.disable()
-    print(f"total {time.time() - started:.1f} s, processor time {time.process_time() - cpu:.1f} s, {os.cpu_count()} processors, {sys.platform}", flush=True)
+    print(f"total {time.time() - started:.1f} s, processor time {time.process_time() - cpu:.1f} s, {os.cpu_count()} processors, {sys.platform}, "
+          f"solver threads {os.environ.get('TMS_SOLVER_THREADS') or 'default'}, HiGHS {solver_stats()}", flush=True)
     if profile:
         for order, rows in (("cumulative", 40), ("tottime", 30)):
             text = io.StringIO()
@@ -121,10 +129,17 @@ def main(argv: list[str]) -> int:
         except OSError:
             pass
 
+    import time
+
+    started, cpu = time.time(), time.process_time()
     try:
         result = {"ok": True, "metrics": run(spec, progress)}
     except Exception as e:  # the parent shows the reason
         result = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-2000:]}
+    # How long it took, and how much of that the processor was really working on it. A wide gap between the two
+    # means the computer was busy with something else.
+    result["seconds"], result["cpu_seconds"] = round(time.time() - started, 1), round(time.process_time() - cpu, 1)
+    result["solver"] = solver_stats()
     tmp = out_path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(result, f)

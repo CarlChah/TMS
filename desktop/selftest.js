@@ -142,13 +142,17 @@ exports.run = async function run({ win, origin, dir, logFile, stop }) {
     });
     await shot("2-live-map.png");
     await step("a what-if run completes in its own process", async () => {
+      // from the what-if screen, where a person would be while one runs
+      await win.loadURL(origin + "/whatif");
+      await until("the what-if screen", `(document.querySelector("h1") || {}).textContent && /what-if/i.test(document.querySelector("h1").textContent)`, 40);
       const made = await call("POST", "/api/lab/runs", { days: 2, policies: ["optimizer"], shock: { type: "fuel" } });
       if (made.status !== 200) throw new Error(`answered ${made.status}: ${JSON.stringify(made.data).slice(0, 300)}`);
       const end = Date.now() + 15 * 60 * 1000;
       for (;;) {
         await sleep(3000);
         const r = (await call("GET", "/api/lab/runs/" + made.data.id)).data || {};
-        if (r.status === "done") return { minutes_estimated: made.data.estimate_minutes };
+        // per run: seconds it took / seconds the processor worked on it (far apart means the computer was busy elsewhere)
+        if (r.status === "done") return { minutes_estimated: made.data.estimate_minutes, runs: (r.arms || []).map((a) => `${a.key}: ${a.seconds} s taken, ${a.cpu_seconds} s of processor, HiGHS ${JSON.stringify(a.solver || {})}`) };
         if (r.status === "failed" || r.status === "cancelled") throw new Error(`the run ${r.status}: ${r.error}`);
         if (Date.now() > end) throw new Error(`still ${r.status} at ${r.progress} after 15 minutes`);
       }

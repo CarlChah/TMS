@@ -111,6 +111,18 @@ jobs:
         continue-on-error: true
         timeout-minutes: 25
         run: desktop/build/backend-dist/tms-backend/tms-backend --lab-benchmark 1
+      # Inside the app a what-if takes about ten times longer on the Windows build machine than a run on its own.
+      # Three at once, with the solver on its usual two threads and then on one, to see whether that is the reason.
+      - name: The same with three runs at once (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          B=desktop/build/backend-dist/tms-backend/tms-backend
+          echo "--- three at once, solver threads as shipped"
+          for i in 1 2 3; do ( "$B" --lab-benchmark 1 --plain | tail -n 1 ) & done; wait
+          echo "--- three at once, solver on one thread"
+          for i in 1 2 3; do ( TMS_SOLVER_THREADS=1 "$B" --lab-benchmark 1 --plain | tail -n 1 ) & done; wait
 
       - name: The app and its installer
         working-directory: desktop
@@ -193,7 +205,7 @@ jobs:
             node -e "
               const r = require('./selftest/result.json');
               console.log((r.ok ? 'PASSED' : 'FAILED') + '  GehirnTruckOp ' + r.version + ' on ' + r.platform + ' ' + r.arch);
-              for (const s of r.steps) console.log((s.ok ? '  ok    ' : '  FAIL  ') + s.name + ' (' + s.seconds + ' s)' + (s.error ? ': ' + s.error : ''));
+              for (const s of r.steps) console.log((s.ok ? '  ok    ' : '  FAIL  ') + s.name + ' (' + s.seconds + ' s)' + (s.error ? ': ' + s.error : '') + (s.detail && s.detail.runs ? '  [' + s.detail.runs.join('; ') + ']' : ''));
               if (!r.ok) { console.log(JSON.stringify(r.failed_at || {}, null, 2)); console.log((r.log_tail || []).join('\n')); }
             "
           else

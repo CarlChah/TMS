@@ -252,7 +252,8 @@ class Lab:
             return True
 
     def public(self, run: dict, brief: bool = False) -> dict:
-        arms = [{k: a[k] for k in ("key", "policy", "shocked", "world", "status", "day", "days")} for a in run["arms"]]
+        arms = [{**{k: a[k] for k in ("key", "policy", "shocked", "world", "status", "day", "days")}, "seconds": a.get("seconds"), "cpu_seconds": a.get("cpu_seconds"), "solver": a.get("solver")}
+                for a in run["arms"]]
         done = sum(a["day"] if a["status"] not in ("done", "cached") else a["days"] for a in run["arms"])
         out = {k: run[k] for k in ("id", "created", "status", "shock", "shock_text", "policies", "worlds", "seed", "days", "objective", "error")}
         out["carrier"] = run.get("carrier") or {"name": config.DEMO_COMPANY, "source": "sample"}
@@ -322,6 +323,7 @@ class Lab:
                                 res = json.loads(out.read_text())
                             except Exception:
                                 res = {"ok": False, "error": "The run stopped without a result (it may have run out of memory)."}
+                            a["seconds"], a["cpu_seconds"], a["solver"] = res.get("seconds"), res.get("cpu_seconds"), res.get("solver")
                             if res.get("ok"):
                                 a["metrics"], a["status"], a["day"] = res["metrics"], "done", a["days"]
                                 self._arm_path(a["spec"]).write_text(json.dumps(res["metrics"]))

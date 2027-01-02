@@ -419,6 +419,12 @@ if (!app.requestSingleInstanceLock()) {
     website: `https://github.com/${REPO}`,
   });
   app.whenReady().then(() => {
+    // Spell checking would make the browser engine download a dictionary from Google's servers. The app keeps to
+    // this computer (see docs/desktop.md for the two things it does ask the internet), so it is switched off.
+    try {
+      session.defaultSession.setSpellCheckerEnabled(false);
+      if (!isMac) session.defaultSession.setSpellCheckerLanguages([]);
+    } catch {}
     buildMenu();
     // A file the TMS hands over (the Excel template, an invoice, a stored document) is saved where the person says,
     // starting from their Downloads folder. The build's tests name a folder instead, so no dialog waits for a click.
