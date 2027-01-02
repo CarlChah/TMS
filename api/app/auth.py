@@ -46,8 +46,8 @@ STAFF = ("owner", "dispatcher")
 ROLES = ("owner", "dispatcher", "driver", "customer")
 OPEN_PREFIXES = ("/api/auth/", "/api/public/")
 OPEN_PATHS = {"/api/health", "/api/glossary", "/api/planning/models", "/api/driver/login", "/docs", "/openapi.json", "/redoc"}
-SESSION_DAYS = config.SESSION_DAYS
-GUEST_DAYS = config.GUEST_DAYS
+SESSION_DAYS = 30
+GUEST_DAYS = 7
 
 
 @dataclass(frozen=True)
@@ -157,6 +157,8 @@ _CACHE_SECONDS = 30.0
 
 def issue_token(db: Session, user: M.User, days: float = SESSION_DAYS, label: str = "") -> str:
     """Create a sign-in token for a user. The token itself is returned once and never stored."""
+    if label == "browser":  # a person signing in. Where the TMS runs may keep them signed in for longer (the desktop app does)
+        days = max(days, config.SIGN_IN_MIN_DAYS)
     token = secrets.token_urlsafe(32)
     now = utcnow()
     db.add(M.AuthSession(token_hash=_digest(token), user_id=user.id, company_id=user.company_id, label=label[:80], created=now,

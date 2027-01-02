@@ -60,8 +60,7 @@ def configure(data: Path, web: Path, port: int) -> None:
         "TMS_LAB_DIR": str(data / "lab"),
         "TMS_CACHE_DIR": str(data / "cache"),
         "TMS_CORS": f"http://127.0.0.1:{port}",
-        "TMS_SESSION_DAYS": str(LONG_DAYS),
-        "TMS_GUEST_DAYS": str(LONG_DAYS),
+        "TMS_SIGN_IN_MIN_DAYS": str(LONG_DAYS),
         "TMS_GUEST_IDLE_HOURS": str(LONG_DAYS * 24),
     })
 

@@ -128,14 +128,14 @@ async def _through(scope, receive, send):
 
 
 def test_settings_point_at_the_computer(tmp_path, monkeypatch):
-    for k in ("TMS_DESKTOP", "DATABASE_URL", "TMS_WEB_DIR", "TMS_LAB_DIR", "TMS_CACHE_DIR", "TMS_CORS", "TMS_SESSION_DAYS", "TMS_GUEST_DAYS", "TMS_GUEST_IDLE_HOURS"):
+    for k in ("TMS_DESKTOP", "DATABASE_URL", "TMS_WEB_DIR", "TMS_LAB_DIR", "TMS_CACHE_DIR", "TMS_CORS", "TMS_SIGN_IN_MIN_DAYS", "TMS_GUEST_IDLE_HOURS"):
         monkeypatch.setenv(k, "before")
     data = tmp_path / "My Data"
     desktop.configure(data, tmp_path / "web", 47815)
     assert data.is_dir() and os.environ["TMS_DESKTOP"] == "1"
     assert os.environ["DATABASE_URL"] == "sqlite:///" + (data / "tms.db").resolve().as_posix()
     assert os.environ["TMS_LAB_DIR"].startswith(str(data)) and os.environ["TMS_CORS"] == "http://127.0.0.1:47815"
-    assert float(os.environ["TMS_GUEST_IDLE_HOURS"]) > 24 * 365 and float(os.environ["TMS_GUEST_DAYS"]) > 365
+    assert float(os.environ["TMS_GUEST_IDLE_HOURS"]) > 24 * 365 and float(os.environ["TMS_SIGN_IN_MIN_DAYS"]) > 365
 
 
 def test_one_copy_per_data_folder(tmp_path):
@@ -194,3 +194,28 @@ def test_a_desktop_demo_goes_when_left_and_stays_otherwise(anon, monkeypatch):
     now = companies()
     assert kept["company"]["public_id"] in now and left["company"]["public_id"] not in now
     assert anon.get("/api/auth/me", headers={"Authorization": "Bearer " + kept["token"]}).status_code == 200
+
+
+def test_on_the_desktop_a_sign_in_lasts(anon, monkeypatch):
+    """Online a sign-in ends after 30 days (7 for a demo). On a person's own computer they stay signed in, while a
+    link made to look at the TMS as a driver or customer keeps its one day."""
+    def days_left(token: str) -> float:
+        with tenant.system(), dbm.session_scope() as db:
+            s = db.scalar(select(M.AuthSession).where(M.AuthSession.id == auth.token_id(db, token)))
+            return (s.expires - utcnow()).total_seconds() / 86400
+
+    online = anon.post("/api/auth/guest").json()["token"]
+    assert 6.9 < days_left(online) < 7.1
+    monkeypatch.setattr(config, "SIGN_IN_MIN_DAYS", desktop.LONG_DAYS)
+    here = anon.post("/api/auth/guest").json()["token"]
+    assert days_left(here) > 3000
+    account = anon.post("/api/auth/signup", json={"name": "Ada", "email": "ada@example.com", "password": "a long password 1", "company": "Ada Freight"})
+    assert account.status_code == 200, account.text
+    assert days_left(account.json()["token"]) > 3000
+    head = {"Authorization": "Bearer " + here}
+    driver = anon.get("/api/fleet", headers=head).json()["drivers"][0]
+    link = anon.post("/api/team/preview", headers=head, json={"role": "driver", "driver_id": driver["id"]})
+    assert link.status_code == 200, link.text
+    with tenant.system(), dbm.session_scope() as db:
+        s = db.scalar(select(M.AuthSession).where(M.AuthSession.label == "preview link").order_by(M.AuthSession.id.desc()))
+        assert 0.9 < (s.expires - utcnow()).total_seconds() / 86400 < 1.1
