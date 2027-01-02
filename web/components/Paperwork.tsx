@@ -194,24 +194,41 @@ export function OrderPaperwork({ orderId, onChange, stamp }: { orderId: number; 
 }
 
 export function ClaimCard({ c, busy, run }: { c: any; busy: boolean; run: (name: string, fn: () => Promise<any>, ok?: (r: any) => string) => Promise<boolean> }) {
+  // Approving asks for an amount and denying for a reason, in the card itself: a pop-up question box is not available everywhere (the desktop app has none).
+  const [ask, setAsk] = useState<"" | "approve" | "deny">("");
+  const [value, setValue] = useState("");
   const decide = (body: any, said: string) => run("k" + c.id, () => api(`/api/claims/${c.id}/decide`, { body }), () => said);
+  const open = (what: "approve" | "deny") => { setAsk(what); setValue(what === "approve" ? String(c.amount_claimed) : ""); };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = ask === "approve" ? await decide({ action: "approve", amount_settled: value }, "Claim approved.") : await decide({ action: "deny", resolution: value.trim() }, "Claim denied.");
+    if (ok) setAsk("");
+  };
   return (
     <div className="panel flat" style={{ padding: 12, marginBottom: 8 }}>
       <div className="row between wrap"><b>{c.number} · {c.kind_label}{c.order ? ` · ${c.order}` : ""}</b><span className={"chip " + CLAIM_TONE[c.status]}>{CLAIM_WORD[c.status]}</span></div>
       <div className="small ink2" style={{ margin: "4px 0" }}>{c.description}</div>
       <div className="tiny muted">Claimed {money(c.amount_claimed, 2)}{c.amount_settled > 0 ? ` · settled at ${money(c.amount_settled, 2)}` : ""} · filed {fmtT(c.ts)} by {c.filed_role === "customer" ? "the customer" : c.filed_by}{c.customer ? ` · ${c.customer}` : ""}{c.resolution ? ` · ${c.resolution}` : ""}</div>
-      {(c.status === "open" || c.status === "approved") && (
+      {(c.status === "open" || c.status === "approved") && !ask && (
         <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
-          {c.status === "open" && <button className="btn sm primary" disabled={busy} onClick={() => {
-            const v = window.prompt(`Approve ${c.number}. How much will you pay? The customer claimed ${money(c.amount_claimed, 2)}.`, String(c.amount_claimed));
-            if (v != null) decide({ action: "approve", amount_settled: v }, "Claim approved.");
-          }}>Approve</button>}
-          {c.status === "open" && <button className="btn sm" disabled={busy} onClick={() => {
-            const v = window.prompt(`Deny ${c.number}. Why? The customer sees this reason.`);
-            if (v) decide({ action: "deny", resolution: v }, "Claim denied.");
-          }}>Deny</button>}
+          {c.status === "open" && <button className="btn sm primary" disabled={busy} onClick={() => open("approve")}>Approve</button>}
+          {c.status === "open" && <button className="btn sm" disabled={busy} onClick={() => open("deny")}>Deny</button>}
           {c.status === "approved" && <button className="btn sm primary" disabled={busy} onClick={() => window.confirm(`Mark ${c.number} paid? ${money(c.amount_settled, 2)} is added to the cost of the load.`) && decide({ action: "pay" }, "Claim paid.")}>Mark paid</button>}
         </div>
+      )}
+      {ask && (
+        <form onSubmit={submit} data-claim-ask={ask} style={{ marginTop: 8 }}>
+          <label className="field" style={{ marginBottom: 8 }}>
+            <span>{ask === "approve" ? `How much will you pay? The customer claimed ${money(c.amount_claimed, 2)}.` : "Why is it denied? The customer sees this reason."}</span>
+            {ask === "approve"
+              ? <input type="number" min={0} step="0.01" required autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
+              : <input type="text" required autoFocus maxLength={300} value={value} onChange={(e) => setValue(e.target.value)} />}
+          </label>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <button className="btn sm primary" disabled={busy || !value.trim()}>{ask === "approve" ? "Approve claim" : "Deny claim"}</button>
+            <button type="button" className="btn sm" disabled={busy} onClick={() => setAsk("")}>Cancel</button>
+          </div>
+        </form>
       )}
     </div>
   );

@@ -1,0 +1,112 @@
+{
+  "name": "gehirntruckop",
+  "productName": "GehirnTruckOp",
+  "version": "1.2.0",
+  "description": "GehirnTruckOp TMS as a desktop app: the screens, the server and the sample carrier in one download.",
+  "homepage": "https://github.com/carlchah/tms",
+  "author": {
+    "name": "GehirnTruckOp",
+    "email": "noreply@gehirn.cc"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:web": "npm --prefix ../web run build:desktop",
+    "build:backend": "python -m PyInstaller backend/tms-backend.spec --noconfirm --distpath build/backend-dist --workpath build/backend-work",
+    "dist": "electron-builder --publish never",
+    "dist:dir": "electron-builder --publish never --dir",
+    "test": "node test/app.e2e.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.50.0"
+  },
+  "build": {
+    "appId": "cc.gehirn.truckop.tms",
+    "productName": "GehirnTruckOp",
+    "copyright": "GehirnTruckOp TMS",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "selftest.js",
+      "loading.html",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/backend-dist/tms-backend",
+        "to": "backend"
+      },
+      {
+        "from": "../web/out",
+        "to": "web"
+      }
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "publish": null,
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.business",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "GehirnTruckOp-mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "GehirnTruckOp"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "GehirnTruckOp-windows-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "GehirnTruckOp",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "assets/icon.png",
+      "artifactName": "GehirnTruckOp-linux-${arch}.${ext}",
+      "executableName": "gehirntruckop",
+      "syncDesktopName": true,
+      "synopsis": "Transportation management for a carrier that owns its trucks",
+      "maintainer": "GehirnTruckOp <noreply@gehirn.cc>"
+    },
+    "deb": {
+      "packageName": "gehirntruckop"
+    }
+  },
+  "desktopName": "gehirntruckop.desktop"
+}

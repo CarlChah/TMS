@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from tms_optimizer import GOALS
 from tms_optimizer.model_docs import catalog
 
-from . import analytics, auth, billing, carrier, config, importer, paperwork, planning, portal, seed, tenant
+from . import analytics, auth, billing, carrier, config, importer, paperwork, planning, portal, seed, tenant, webapp
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -69,6 +69,9 @@ def init_db(reset: bool = False) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    # The screens too, when TMS_WEB_DIR names them (the desktop app). Added here, after every route below exists,
+    # so an API address is always matched first.
+    webapp.attach(app)
     if config.BACKGROUND_CLOCK:
         hub.start()
     yield

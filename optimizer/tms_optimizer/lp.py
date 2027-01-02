@@ -6,6 +6,7 @@ to HiGHS in one call. Minimisation is assumed throughout.
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -13,6 +14,9 @@ import highspy
 import numpy as np
 
 INF = highspy.kHighsInf
+# A running count for this process, for finding out where time goes: how many models were solved, the seconds that
+# took, and how many were cut off by their time limit rather than finishing.
+STATS = {"solves": 0, "seconds": 0.0, "at_time_limit": 0, "longest": 0.0}
 
 
 @dataclass
@@ -71,7 +75,8 @@ class Model:
         h.setOptionValue("output_flag", False)
         h.setOptionValue("time_limit", float(time_limit))
         h.setOptionValue("mip_rel_gap", float(mip_gap))
-        h.setOptionValue("threads", int(threads))
+        # TMS_SOLVER_THREADS overrides how many processor threads HiGHS may use for one model
+        h.setOptionValue("threads", int(os.environ.get("TMS_SOLVER_THREADS") or threads))
         lp = highspy.HighsLp()
         lp.num_col_ = self.n_vars
         lp.num_row_ = self.n_rows
@@ -110,6 +115,10 @@ class Model:
         else:
             status = "infeasible" if ms == S.kInfeasible else "error"
         res = Result(status, seconds=time.time() - t0)
+        STATS["solves"] += 1
+        STATS["seconds"] += res.seconds
+        STATS["longest"] = max(STATS["longest"], res.seconds)
+        STATS["at_time_limit"] += int(ms == S.kTimeLimit)
         if res.ok:
             res.objective = info.objective_function_value
             res.x = list(sol.col_value)

@@ -72,21 +72,74 @@ def run(spec: dict, progress=None) -> dict:
     return out
 
 
+def solver_stats() -> dict:
+    """What HiGHS did in this process: models solved, seconds spent, and how many ran into their time limit."""
+    from tms_optimizer import lp
+
+    return {k: (round(v, 1) if isinstance(v, float) else v) for k, v in lp.STATS.items()}
+
+
+def benchmark(days: int = 1, profile: bool = True) -> int:
+    """Time one optimizer run of the sample carrier on this computer and show where the time goes.
+
+        python -m app.desktop --lab-benchmark        (or the packaged program with the same option)
+
+    The what-if lab's speed differs a great deal between computers and systems; this is how to find out why.
+    """
+    import cProfile
+    import io
+    import pstats
+    import time
+
+    spec = {"seed": int(os.environ.get("TMS_SEED", "7")), "noise_seed": 0, "policy": "optimizer", "days": days, "shock": None}
+    started = time.time()
+    cpu = time.process_time()
+
+    def progress(day: int, total: int) -> None:
+        print(f"simulated day {day} of {total} done at {time.time() - started:.1f} s (processor time {time.process_time() - cpu:.1f} s)", flush=True)
+
+    prof = cProfile.Profile()
+    if profile:
+        prof.enable()
+    run(spec, progress)
+    prof.disable()
+    print(f"total {time.time() - started:.1f} s, processor time {time.process_time() - cpu:.1f} s, {os.cpu_count()} processors, {sys.platform}, "
+          f"solver threads {os.environ.get('TMS_SOLVER_THREADS') or 'default'}, HiGHS {solver_stats()}", flush=True)
+    if profile:
+        for order, rows in (("cumulative", 40), ("tottime", 30)):
+            text = io.StringIO()
+            pstats.Stats(prof, stream=text).strip_dirs().sort_stats(order).print_stats(rows)
+            print(text.getvalue(), flush=True)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     spec_path, out_path = argv[1], argv[2]
     with open(spec_path) as f:
         spec = json.load(f)
 
     def progress(day: int, total: int) -> None:
-        tmp = out_path + ".progress.tmp"
-        with open(tmp, "w") as f:
-            json.dump({"day": day, "days": total}, f)
-        os.replace(tmp, out_path + ".progress")
+        # Only a note for the screen's progress bar. On Windows a file cannot be replaced at the instant another
+        # process is reading it, and a missed note must not cost the whole run.
+        try:
+            tmp = out_path + ".progress.tmp"
+            with open(tmp, "w") as f:
+                json.dump({"day": day, "days": total}, f)
+            os.replace(tmp, out_path + ".progress")
+        except OSError:
+            pass
 
+    import time
+
+    started, cpu = time.time(), time.process_time()
     try:
         result = {"ok": True, "metrics": run(spec, progress)}
     except Exception as e:  # the parent shows the reason
         result = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-2000:]}
+    # How long it took, and how much of that the processor was really working on it. A wide gap between the two
+    # means the computer was busy with something else.
+    result["seconds"], result["cpu_seconds"] = round(time.time() - started, 1), round(time.process_time() - cpu, 1)
+    result["solver"] = solver_stats()
     tmp = out_path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(result, f)

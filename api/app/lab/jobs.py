@@ -62,6 +62,10 @@ def arm_cost(tractors: int, orders: int, data_days: int, run_days: int, cores: f
 
 def source_hash() -> str:
     """Changes whenever the simulator or optimizer code changes, so stale results are never reused."""
+    stamp = Path(__file__).resolve().parent / "source.hash"
+    if getattr(sys, "frozen", False) and stamp.exists():
+        # The desktop app is packaged without its source files; its build wrote the fingerprint beside the code.
+        return stamp.read_text().strip()
     h = hashlib.sha1()
     roots = [API_DIR / "app"]
     try:
@@ -71,11 +75,22 @@ def source_hash() -> str:
         pass
     for root in roots:
         for p in sorted(root.rglob("*.py")):
-            if p.name in ("jobs.py", "routes.py", "summary.py", "main.py", "runtime.py", "glossary.py", "config.py", "db.py"):
+            if p.name in ("jobs.py", "routes.py", "summary.py", "main.py", "runtime.py", "glossary.py", "config.py", "db.py", "webapp.py", "desktop.py"):
                 continue  # these cannot change what a run computes
             h.update(p.name.encode())
             h.update(p.read_bytes())
     return h.hexdigest()[:12]
+
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # on Windows, a worker must not flash a black console window
+
+
+def worker_command(spec_path: Path, out: Path) -> list[str]:
+    """How to start one worker process. From source that is Python running ``app.lab.worker``; the packaged desktop
+    app has no separate Python, so it starts a second copy of itself in worker mode (see ``app/desktop.py``)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--lab-worker", str(spec_path), str(out)]
+    return [sys.executable, "-m", "app.lab.worker", str(spec_path), str(out)]
 
 
 class Lab:
@@ -237,7 +252,8 @@ class Lab:
             return True
 
     def public(self, run: dict, brief: bool = False) -> dict:
-        arms = [{k: a[k] for k in ("key", "policy", "shocked", "world", "status", "day", "days")} for a in run["arms"]]
+        arms = [{**{k: a[k] for k in ("key", "policy", "shocked", "world", "status", "day", "days")}, "seconds": a.get("seconds"), "cpu_seconds": a.get("cpu_seconds"), "solver": a.get("solver")}
+                for a in run["arms"]]
         done = sum(a["day"] if a["status"] not in ("done", "cached") else a["days"] for a in run["arms"])
         out = {k: run[k] for k in ("id", "created", "status", "shock", "shock_text", "policies", "worlds", "seed", "days", "objective", "error")}
         out["carrier"] = run.get("carrier") or {"name": config.DEMO_COMPANY, "source": "sample"}
@@ -307,6 +323,7 @@ class Lab:
                                 res = json.loads(out.read_text())
                             except Exception:
                                 res = {"ok": False, "error": "The run stopped without a result (it may have run out of memory)."}
+                            a["seconds"], a["cpu_seconds"], a["solver"] = res.get("seconds"), res.get("cpu_seconds"), res.get("solver")
                             if res.get("ok"):
                                 a["metrics"], a["status"], a["day"] = res["metrics"], "done", a["days"]
                                 self._arm_path(a["spec"]).write_text(json.dumps(res["metrics"]))
@@ -326,8 +343,8 @@ class Lab:
                             full["dataset_path"] = str(self.root / "datasets" / f"{full['dataset']}.json")
                         spec_path.write_text(json.dumps(full))
                         started[a["key"]] = time.time()
-                        procs[a["key"]] = subprocess.Popen([sys.executable, "-m", "app.lab.worker", str(spec_path), str(out)], cwd=str(API_DIR), env=env,
-                                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        procs[a["key"]] = subprocess.Popen(worker_command(spec_path, out), cwd=str(API_DIR), env=env, stdin=subprocess.DEVNULL,
+                                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
                         a["status"] = "running"
                 if failed:
                     for p in procs.values():

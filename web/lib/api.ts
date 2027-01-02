@@ -1,7 +1,12 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DESKTOP } from "./build";
+
+export { DESKTOP, LOCAL_LINK_NOTE } from "./build";
 
 export function apiBase(): string {
+  // In the desktop app one local server hands out the screens and answers the API, so the API is wherever this page came from.
+  if (DESKTOP) return typeof window === "undefined" ? "" : window.location.origin;
   const env = process.env.NEXT_PUBLIC_API_URL;
   // A bare host name (as a hosting service hands it over) means https.
   if (env) return (env.includes("://") ? env : "https://" + env).replace(/\/$/, "");

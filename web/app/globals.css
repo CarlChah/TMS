@@ -124,6 +124,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 /* map */
 .mapwrap{position:relative;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:#0a0b0d;min-height:420px}
 .mapwrap .map{position:absolute;inset:0}
+.mapnote{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px 12%;color:var(--ink2);font-size:14px;line-height:1.5}
 .maplegend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px 12px;padding:7px 10px;border-radius:8px;background:rgba(12,13,15,.85);border:1px solid var(--line);font-size:12px;color:var(--ink2);max-width:calc(100% - 20px)}
 .maplegend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .tlabel{font:600 12px/1 var(--display);letter-spacing:.04em;color:var(--ink);background:rgba(12,13,15,.8);border:1px solid var(--line2);border-radius:4px;padding:2px 5px;white-space:nowrap;pointer-events:none}

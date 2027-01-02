@@ -157,6 +157,8 @@ _CACHE_SECONDS = 30.0
 
 def issue_token(db: Session, user: M.User, days: float = SESSION_DAYS, label: str = "") -> str:
     """Create a sign-in token for a user. The token itself is returned once and never stored."""
+    if label == "browser":  # a person signing in. Where the TMS runs may keep them signed in for longer (the desktop app does)
+        days = max(days, config.SIGN_IN_MIN_DAYS)
     token = secrets.token_urlsafe(32)
     now = utcnow()
     db.add(M.AuthSession(token_hash=_digest(token), user_id=user.id, company_id=user.company_id, label=label[:80], created=now,
@@ -582,6 +584,11 @@ def sweep(db: Session) -> dict:
         gone = db.execute(delete(M.AuthSession).where(M.AuthSession.expires <= now)).rowcount or 0
         stale = list(db.scalars(select(M.Company.id).where(M.Company.kind == "guest",
                                                           M.Company.last_seen < now - timedelta(hours=config.GUEST_IDLE_HOURS))))
+        if config.DESKTOP:
+            # The desktop app keeps a demo for as long as it can be opened. A demo whose sign-in is gone (the person
+            # chose Leave) can never be opened again, so it goes now rather than sitting on their disk.
+            live = select(M.AuthSession.company_id).where(M.AuthSession.expires > now)
+            stale += [c for c in db.scalars(select(M.Company.id).where(M.Company.kind == "guest", M.Company.id.not_in(live))) if c not in stale]
     for cid in stale:
         carrier.delete_company(db, cid)
     if stale or gone:

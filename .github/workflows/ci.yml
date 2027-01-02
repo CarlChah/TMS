@@ -52,6 +52,11 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      # The desktop app ships these same screens as plain files, which rules out a few things a page may do
+      # (see desktop/README.md). Building them here catches a page that breaks the desktop app.
+      - name: Build the screens the way the desktop app ships them
+        run: npm run build:desktop
+        working-directory: web
 
   docker:
     runs-on: ubuntu-latest

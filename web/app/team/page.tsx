@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Chip, Loading } from "@/components/ui";
-import { api, useApi } from "@/lib/api";
+import { LOCAL_LINK_NOTE, api, useApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useLive } from "@/lib/live";
 
@@ -21,7 +21,7 @@ function LinkBox({ path, note }: { path: string; note: string }) {
   return (
     <div style={{ display: "grid", gap: 6 }}>
       <div className="linkbox"><code>{url}</code><button className="btn sm" onClick={copy}>{copied ? "Copied" : "Copy"}</button></div>
-      <div className="muted small">{note}</div>
+      <div className="muted small">{note}{LOCAL_LINK_NOTE}</div>
     </div>
   );
 }
