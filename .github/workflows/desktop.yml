@@ -106,24 +106,6 @@ jobs:
             exit 1
           fi
 
-      # Not a pass-or-fail check: the figures are for comparing systems when the what-if lab seems slow on one.
-      - name: How fast one what-if run is on this machine
-        continue-on-error: true
-        timeout-minutes: 25
-        run: desktop/build/backend-dist/tms-backend/tms-backend --lab-benchmark 1
-      # Inside the app a what-if takes about ten times longer on the Windows build machine than a run on its own.
-      # Three at once, with the solver on its usual two threads and then on one, to see whether that is the reason.
-      - name: The same with three runs at once (Windows)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        timeout-minutes: 40
-        run: |
-          B=desktop/build/backend-dist/tms-backend/tms-backend
-          echo "--- three at once, solver threads as shipped"
-          for i in 1 2 3; do ( "$B" --lab-benchmark 1 --plain | tail -n 1 ) & done; wait
-          echo "--- three at once, solver on one thread"
-          for i in 1 2 3; do ( TMS_SOLVER_THREADS=1 "$B" --lab-benchmark 1 --plain | tail -n 1 ) & done; wait
-
       - name: The app and its installer
         working-directory: desktop
         run: |
@@ -181,6 +163,18 @@ jobs:
           $code = Wait-Or-Stop $app 30 "The app's self-test"
           Write-Host "The self-test ended with exit code $code ($(Get-Date -Format T))"
           if ($code -ne 0) { throw "The self-test failed (exit code $code)" }
+          # Once more with the live map left on screen during the what-if. This machine has no graphics card, so
+          # the map is drawn by the processor; the app must notice and redraw it sparingly, or the what-if crawls
+          # (it took ten minutes instead of one before that was done).
+          $env:TMS_DESKTOP_SELFTEST = "$PWD\selftest\with-map"
+          $env:TMS_DESKTOP_USER_DATA = "$env:RUNNER_TEMP\profile-map"
+          $env:TMS_DESKTOP_SELFTEST_ON_MAP = "1"
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          $code = Wait-Or-Stop $app 30 "The self-test with the map on screen"
+          if ($code -ne 0) { throw "The self-test with the map on screen failed (exit code $code)" }
+          $whatif = (Get-Content "selftest\with-map\result.json" -Raw | ConvertFrom-Json).steps | Where-Object { $_.name -like "a what-if*" }
+          Write-Host "With the live map on screen the what-if took $($whatif.seconds) s ($(Get-Date -Format T))"
+          if ($whatif.seconds -gt 240) { Write-Host "::warning::On Windows with no graphics card, a what-if with the live map on screen took $($whatif.seconds) s (about 60 s is normal)" }
           # Nothing of the app may be left running once it has quit.
           Start-Sleep -Seconds 3
           $left = Get-Process -Name "tms-backend", "GehirnTruckOp" -ErrorAction SilentlyContinue

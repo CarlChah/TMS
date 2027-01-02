@@ -44,8 +44,10 @@ README always point at the latest release.
 | What | How | Covers |
 | --- | --- | --- |
 | Server side | `cd api && pytest tests/test_desktop.py` | Serving the screens, staying on one computer, the data-folder lock, keeping a demo |
+| Load check | `tms-backend --check` (or `python -m app.desktop --check`) | The packaged server can load everything it needs: both solvers, the API, the what-if worker. Seconds, and names what is missing. The workflow runs it before building each installer |
 | Self-test | Start the app with `TMS_DESKTOP_SELFTEST=<folder>` | Built into every installer. Signs in, solves a truckload plan (HiGHS) and city routes (OR-Tools), runs a what-if in its own process, opens a tracking page; writes `result.json` and screenshots, exits 0 or 1. The workflow runs it on Mac, Windows and Linux |
-| App test | `cd desktop && npm run dist:dir && xvfb-run -a npm test` | Linux. Downloads, second windows, outside links, a second copy, reopening, a taken port, a killed app |
+| App test | `cd desktop && npm run dist:dir && xvfb-run -a npm test` | Linux. Downloads, second windows, outside links, a second copy, reopening, a taken port, a killed app, and that the app contacts no outside server by itself |
+| Speed | `tms-backend --lab-benchmark` (add `--plain` for no profile) | Times one what-if run on this computer and shows where the time goes |
 
 ## Versions
 

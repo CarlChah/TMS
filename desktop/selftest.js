@@ -142,9 +142,12 @@ exports.run = async function run({ win, origin, dir, logFile, stop }) {
     });
     await shot("2-live-map.png");
     await step("a what-if run completes in its own process", async () => {
-      // from the what-if screen, where a person would be while one runs
-      await win.loadURL(origin + "/whatif");
-      await until("the what-if screen", `(document.querySelector("h1") || {}).textContent && /what-if/i.test(document.querySelector("h1").textContent)`, 40);
+      // From the what-if screen, where a person would be while one runs. TMS_DESKTOP_SELFTEST_ON_MAP leaves the live
+      // map on screen instead: on a computer with no graphics card, drawing the map must not starve the run.
+      if (!process.env.TMS_DESKTOP_SELFTEST_ON_MAP) {
+        await win.loadURL(origin + "/whatif");
+        await until("the what-if screen", `(document.querySelector("h1") || {}).textContent && /what-if/i.test(document.querySelector("h1").textContent)`, 40);
+      }
       const made = await call("POST", "/api/lab/runs", { days: 2, policies: ["optimizer"], shock: { type: "fuel" } });
       if (made.status !== 200) throw new Error(`answered ${made.status}: ${JSON.stringify(made.data).slice(0, 300)}`);
       const end = Date.now() + 15 * 60 * 1000;

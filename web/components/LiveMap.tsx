@@ -85,11 +85,30 @@ function circle(lon: number, lat: number, miles: number): number[][] {
 }
 const fc = (features: any[]) => ({ type: "FeatureCollection", features }) as any;
 
+const SOFT_REDRAW_MS = 2000;
+
+/** Whether the map is being drawn by the processor rather than a graphics card (a virtual machine, a remote
+ *  desktop, a blocked driver). The browser names its renderer; the software ones are well known. */
+function drawnBySoftware(m: maplibregl.Map): boolean {
+  try {
+    const canvas = m.getCanvas();
+    const gl = ((m as any).painter?.context?.gl || canvas.getContext("webgl2") || canvas.getContext("webgl")) as WebGLRenderingContext | null;
+    if (!gl) return false;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 export default function LiveMap({ trucks = [], signals = [], terminals = [], route, overlays, markers, realWeather, selected, onSelect, height = 520, focus = "network", tickMs = 500, legend = true, fit }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const [noMap, setNoMap] = useState(false);
+  const soft = useRef(false); // no graphics card is drawing the map: see drawnBySoftware
+  const held = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; list: Truck[] | null }>({ last: 0, timer: null, list: null });
   const anim = useRef<{ from: Map<number, [number, number]>; to: Truck[]; t0: number; raf: number }>({ from: new Map(), to: [], t0: 0, raf: 0 });
   const cur = useRef<Map<number, [number, number]>>(new Map());
   const props = useRef({ trucks, signals, route, overlays, realWeather, selected, onSelect, tickMs });
@@ -120,6 +139,7 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
       return;
     }
     map.current = m;
+    soft.current = drawnBySoftware(m);
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Map data: Natural Earth" }), "bottom-right");
     m.on("load", () => {
@@ -193,7 +213,7 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
     });
     const ro = new ResizeObserver(() => m.resize());
     ro.observe(el.current);
-    return () => { ro.disconnect(); cancelAnimationFrame(anim.current.raf); ready.current = false; m.remove(); map.current = null; };
+    return () => { ro.disconnect(); cancelAnimationFrame(anim.current.raf); if (held.current.timer) clearTimeout(held.current.timer); held.current = { last: 0, timer: null, list: null }; ready.current = false; m.remove(); map.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -210,6 +230,18 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
     (m.getSource("trucks") as maplibregl.GeoJSONSource)?.setData(fc(feats));
   }
   function target(list: Truck[], snap = false) {
+    if (soft.current && !snap) {
+      // Without a graphics card one redraw of the map costs about a third of a second of processor. New positions
+      // arrive twice a second; show the latest every two seconds instead, so the computer stays free for real work.
+      const h = held.current;
+      const wait = SOFT_REDRAW_MS - (performance.now() - h.last);
+      if (wait > 0) {
+        h.list = list;
+        if (!h.timer) h.timer = setTimeout(() => { h.timer = null; const l = h.list; h.list = null; if (l) target(l); }, wait);
+        return;
+      }
+      h.last = performance.now();
+    }
     const a = anim.current;
     a.from = new Map(cur.current);
     a.to = list;
@@ -217,7 +249,9 @@ export default function LiveMap({ trucks = [], signals = [], terminals = [], rou
     cancelAnimationFrame(a.raf);
     const dur = Math.max(250, Math.min(1200, props.current.tickMs * 1.05));
     const frame = () => {
-      const k = snap ? 1 : Math.min(1, (performance.now() - a.t0) / dur);
+      // Gliding between positions redraws the map sixty times a second. Without a graphics card that takes a whole
+      // processor and starves everything else the computer is doing, so there the trucks step once per update.
+      const k = snap || soft.current ? 1 : Math.min(1, (performance.now() - a.t0) / dur);
       const pos = new Map<number, [number, number]>();
       for (const t of a.to) {
         const f = a.from.get(t.id);

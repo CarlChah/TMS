@@ -110,6 +110,9 @@ Your data folder is left in place in case you install the app again. Delete the 
 - **"The TMS could not start."** The box shows the last lines of the log. **Try again** usually works; if it does not, choose
   **Show the log** and open an issue with that file attached.
 - **The map is blank with a note about graphics.** The computer has graphics acceleration switched off. Every other screen works.
+- **Trucks on the map move in steps instead of gliding.** The computer has no usable graphics card, which is common on
+  virtual machines and remote desktops. The app notices and redraws the map every two seconds, so the processor stays
+  free for planning and what-if runs.
 - **"GehirnTruckOp is already open."** Another copy is using your data. Use that window, or quit it first.
 
 ## Why your computer warns about it
