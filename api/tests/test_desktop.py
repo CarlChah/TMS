@@ -154,6 +154,14 @@ def test_no_screens_is_said_plainly(tmp_path, capsys):
     assert "build:desktop" in capsys.readouterr().err
 
 
+def test_the_program_can_check_it_has_everything(monkeypatch, capsys):
+    for k in ("TMS_AUTOSTART", "DATABASE_URL", "TMS_WEB_DIR"):
+        monkeypatch.setenv(k, os.environ.get(k, ""))  # the check sets these for itself; put them back afterwards
+    assert desktop.main(["--check"]) == 0
+    said = capsys.readouterr().out
+    assert said.startswith("ok: ") and all(name in said for name in ("highspy", "ortools.constraint_solver.pywrapcp", "app.main", "app.lab.worker"))
+
+
 def test_lab_worker_command_from_source_and_packaged(monkeypatch, tmp_path):
     from app.lab import jobs
     spec, out = tmp_path / "a.spec.json", tmp_path / "a.json"

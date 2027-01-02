@@ -72,6 +72,39 @@ def run(spec: dict, progress=None) -> dict:
     return out
 
 
+def benchmark(days: int = 1, profile: bool = True) -> int:
+    """Time one optimizer run of the sample carrier on this computer and show where the time goes.
+
+        python -m app.desktop --lab-benchmark        (or the packaged program with the same option)
+
+    The what-if lab's speed differs a great deal between computers and systems; this is how to find out why.
+    """
+    import cProfile
+    import io
+    import pstats
+    import time
+
+    spec = {"seed": int(os.environ.get("TMS_SEED", "7")), "noise_seed": 0, "policy": "optimizer", "days": days, "shock": None}
+    started = time.time()
+    cpu = time.process_time()
+
+    def progress(day: int, total: int) -> None:
+        print(f"simulated day {day} of {total} done at {time.time() - started:.1f} s (processor time {time.process_time() - cpu:.1f} s)", flush=True)
+
+    prof = cProfile.Profile()
+    if profile:
+        prof.enable()
+    run(spec, progress)
+    prof.disable()
+    print(f"total {time.time() - started:.1f} s, processor time {time.process_time() - cpu:.1f} s, {os.cpu_count()} processors, {sys.platform}", flush=True)
+    if profile:
+        for order, rows in (("cumulative", 40), ("tottime", 30)):
+            text = io.StringIO()
+            pstats.Stats(prof, stream=text).strip_dirs().sort_stats(order).print_stats(rows)
+            print(text.getvalue(), flush=True)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     spec_path, out_path = argv[1], argv[2]
     with open(spec_path) as f:

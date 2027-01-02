@@ -162,6 +162,12 @@ def main(argv: list[str] | None = None) -> int:
         return lab_worker(argv[1:])
     if argv[:1] == ["--check"]:
         return check()
+    if argv[:1] == ["--lab-benchmark"]:
+        os.environ["TMS_AUTOSTART"] = "0"
+        os.environ["DATABASE_URL"] = "sqlite://"
+        os.environ.pop("TMS_WEB_DIR", None)
+        from .lab import worker
+        return worker.benchmark(int(argv[1]) if len(argv) > 1 else 1, profile="--plain" not in argv)
     ap = argparse.ArgumentParser(prog="tms-desktop", description="GehirnTruckOp TMS on this computer: screens, API and data in one program.")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port on 127.0.0.1 (default {DEFAULT_PORT})")
     ap.add_argument("--data-dir", default="", help="folder for the database and saved results (default: this computer's usual place for app data)")

@@ -106,6 +106,12 @@ jobs:
             exit 1
           fi
 
+      # Not a pass-or-fail check: the figures are for comparing systems when the what-if lab seems slow on one.
+      - name: How fast one what-if run is on this machine
+        continue-on-error: true
+        timeout-minutes: 25
+        run: desktop/build/backend-dist/tms-backend/tms-backend --lab-benchmark 1
+
       - name: The app and its installer
         working-directory: desktop
         run: |
@@ -221,9 +227,36 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  downloads:
+    name: The downloads are complete
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: installers
+      # The README and the guide link straight to these files in the latest release. A release that lacked one
+      # would leave a dead download link, so nothing is published unless every linked file was built.
+      - name: Every download the README links to was built
+        run: |
+          cd installers
+          ls -la
+          for f in $(grep -oh 'releases/latest/download/[A-Za-z0-9._-]*' ../README.md ../docs/desktop.md ../desktop/RELEASE_NOTES.md | sed 's|.*/||' | sort -u); do
+            if [ -s "$f" ]; then echo "ok       $f"; else echo "MISSING  $f"; missing=1; fi
+          done
+          test -z "$missing"
+          test "$(ls GehirnTruckOp-* | wc -l)" = 5
+      - name: The release notes read as intended
+        run: sed "s/{{VERSION}}/$VERSION/g" desktop/RELEASE_NOTES.md
+
   release:
     name: Publish the downloads
-    needs: [plan, build]
+    needs: [plan, build, downloads]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -244,5 +277,10 @@ jobs:
           sha256sum GehirnTruckOp-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
           sed "s/{{VERSION}}/$VERSION/g" ../desktop/RELEASE_NOTES.md > ../notes.md
-          gh release create "v$VERSION" GehirnTruckOp-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "GehirnTruckOp $VERSION" --notes-file ../notes.md --latest
+          # Running this job a second time for the same build replaces the files rather than failing.
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" GehirnTruckOp-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "v$VERSION" GehirnTruckOp-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "GehirnTruckOp $VERSION" --notes-file ../notes.md --latest
+          fi
