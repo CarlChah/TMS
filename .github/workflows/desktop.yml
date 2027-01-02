@@ -96,6 +96,16 @@ jobs:
           cd desktop
           python -m PyInstaller backend/tms-backend.spec --noconfirm --distpath build/backend-dist --workpath build/backend-work
 
+      - name: The packaged server loads everything it needs
+        run: |
+          cd desktop/build/backend-dist/tms-backend
+          if ! ./tms-backend --check; then
+            echo "--- what the package holds"
+            ls _internal | head -150
+            ls -d _internal/*.libs _internal/ortools/.libs 2>/dev/null | while read -r d; do echo "--- $d"; ls "$d"; done
+            exit 1
+          fi
+
       - name: The app and its installer
         working-directory: desktop
         run: |

@@ -138,10 +138,30 @@ def lab_worker(args: list[str]) -> int:
     return worker.main(["lab-worker", *args])
 
 
+def check() -> int:
+    """Load everything the TMS needs and say what was found. The build runs this on the packaged program before
+    it goes into an installer: a compiled library left out of the package shows up here, in seconds, by name."""
+    os.environ["TMS_AUTOSTART"] = "0"
+    os.environ["DATABASE_URL"] = "sqlite://"
+    os.environ.pop("TMS_WEB_DIR", None)
+    import importlib
+
+    found = []
+    for name in ("numpy", "highspy", "ortools", "ortools.constraint_solver.pywrapcp", "zipcodes", "openpyxl", "sqlalchemy", "uvicorn", "websockets", "tms_optimizer", "app.main", "app.lab.worker"):
+        module = importlib.import_module(name)
+        version = getattr(module, "__version__", "")
+        found.append(name + (" " + str(version) if version else ""))
+    print("ok: " + ", ".join(found), flush=True)
+    print(f"text encoding: {sys.getdefaultencoding()} / files {sys.getfilesystemencoding()} / utf8 mode {sys.flags.utf8_mode}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["--lab-worker"]:
         return lab_worker(argv[1:])
+    if argv[:1] == ["--check"]:
+        return check()
     ap = argparse.ArgumentParser(prog="tms-desktop", description="GehirnTruckOp TMS on this computer: screens, API and data in one program.")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port on 127.0.0.1 (default {DEFAULT_PORT})")
     ap.add_argument("--data-dir", default="", help="folder for the database and saved results (default: this computer's usual place for app data)")
